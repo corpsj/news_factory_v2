@@ -1,4 +1,3 @@
-import axios from "axios";
 import type { SiteParser } from "@/types/crawler";
 import { parseWithPattern } from "./common";
 
@@ -15,35 +14,32 @@ const DEFAULT_HEADERS: Record<string, string> = {
  */
 export const parseSuncheon: SiteParser = async (ctx) => {
   // Step 1: Fetch list page directly to capture session cookie
-  const listResp = await axios.get<string>(ctx.site.listUrl, {
+  const listResp = await fetch(ctx.site.listUrl, {
     headers: { ...DEFAULT_HEADERS, Referer: "https://www.google.com/" },
-    responseType: "text",
-    transformResponse: [(v) => v],
-    timeout: 25_000,
-    maxRedirects: 5,
-    validateStatus: (status) => status >= 200 && status < 400,
+    redirect: "follow",
+    signal: AbortSignal.timeout(25_000),
   });
+  if (!listResp.ok) throw new Error(`HTTP ${listResp.status} ${ctx.site.listUrl}`);
+  await listResp.arrayBuffer();
 
-  const sessionCookies =
-    listResp.headers["set-cookie"]
-      ?.map((c) => c.split(";")[0])
-      .join("; ") ?? "";
+  const sessionCookies = listResp.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .join("; ");
 
   // Step 2: Create cookie-aware fetch for detail pages
   const fetchWithSession = async (url: string): Promise<string> => {
-    const resp = await axios.get<string>(url, {
+    const resp = await fetch(url, {
       headers: {
         ...DEFAULT_HEADERS,
         Referer: ctx.site.listUrl,
         Cookie: sessionCookies,
       },
-      responseType: "text",
-      transformResponse: [(v) => v],
-      timeout: 25_000,
-      maxRedirects: 5,
-      validateStatus: (status) => status >= 200 && status < 400,
+      redirect: "follow",
+      signal: AbortSignal.timeout(25_000),
     });
-    return resp.data;
+    if (!resp.ok) throw new Error(`HTTP ${resp.status} ${url}`);
+    return await resp.text();
   };
 
   // Step 3: Parse with correct selectors and cookie-aware fetch

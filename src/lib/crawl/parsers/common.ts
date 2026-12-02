@@ -181,7 +181,8 @@ export function cleanBodyHtml(bodyHtml: string): string {
   container.find("span:empty, p:empty, div:empty, font:empty").remove();
   container.find("span, font").each((_, el) => {
     const w = $(el);
-    if (!((el as any).attribs) || Object.keys((el as any).attribs).length === 0) {
+    const attribs = (el as { attribs?: Record<string, string> }).attribs;
+    if (!attribs || Object.keys(attribs).length === 0) {
       w.replaceWith(w.contents());
     }
   });
@@ -367,7 +368,8 @@ function extractDetailBody(detailHtml: string, contentSelectors: string[]): stri
       node.find("[valign]").removeAttr("valign");
       node.find("span, font").each((_, wrapper) => {
         const w = $(wrapper);
-        if (!((wrapper as any).attribs) || Object.keys((wrapper as any).attribs).length === 0) {
+        const attribs = (wrapper as { attribs?: Record<string, string> }).attribs;
+        if (!attribs || Object.keys(attribs).length === 0) {
           w.replaceWith(w.contents());
         }
       });

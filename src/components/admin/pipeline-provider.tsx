@@ -131,6 +131,7 @@ export function PipelineProvider({ children }: { children: ReactNode }) {
   const triggeredAtRef = useRef<string | null>(null);
   const startTimeRef = useRef(0);
   const recoveredRef = useRef(false);
+  const expectedRef = useRef(0);
 
   const showProgress = running || totalSites > 0;
 
@@ -187,38 +188,30 @@ export function PipelineProvider({ children }: { children: ReactNode }) {
     }
 
     setStages(() => {
-      const next: Record<string, StageProgress> = {
-        crawl: { status: "active" },
-        publish: { status: "pending" },
-      };
-
-      const crawlLog = stageMap.get("pipeline:crawl");
-      if (crawlLog) {
-        const durationMs = new Date(crawlLog.completed_at).getTime() - new Date(crawlLog.started_at).getTime();
-        const totalFound = data.siteResults.reduce((sum, s) => sum + s.articles_found, 0);
-        const totalInserted = data.siteResults.reduce((sum, s) => sum + s.articles_new, 0);
-        const totalFailed = data.siteResults.filter((s) => s.status === "failed").length;
-        next.crawl = {
+      if (!data.isComplete) {
+        return { crawl: { status: "active" }, publish: { status: "pending" } };
+      }
+      // 수집 작업이 모두 끝나면 발행(기사 생성)도 수집과 함께 끝난 상태다.
+      const starts = data.siteResults.map((l) => new Date(l.started_at).getTime());
+      const ends = data.siteResults.map((l) => new Date(l.completed_at).getTime());
+      const durationMs = starts.length ? Math.max(...ends) - Math.min(...starts) : 0;
+      const totalFound = data.siteResults.reduce((sum, s) => sum + s.articles_found, 0);
+      const totalInserted = data.siteResults.reduce((sum, s) => sum + s.articles_new, 0);
+      const totalFailed = data.siteResults.filter((s) => s.status === "failed").length;
+      return {
+        crawl: {
           status: "completed",
           durationMs,
           detail: { totalSites: data.siteResults.length, totalFound, totalInserted, totalFailed },
-        };
-        next.publish = { status: stageMap.has("pipeline:publish") ? "completed" : "active" };
-      }
-
-      const publishLog = stageMap.get("pipeline:publish");
-      if (publishLog) {
-        const durationMs = new Date(publishLog.completed_at).getTime() - new Date(publishLog.started_at).getTime();
-        next.publish = { status: "completed", durationMs };
-      }
-
-      return next;
+        },
+        publish: { status: "completed", durationMs: 0, detail: { published: totalInserted } },
+      };
     });
 
     if (data.isComplete) {
       stopPolling();
       clearSession();
-      const hasFailed = data.stageResults.some((s) => s.status === "failed");
+      const hasFailed = data.siteResults.every((s) => s.status === "failed");
       setPipelineResult({
         success: !hasFailed,
         totalDurationMs: Date.now() - startTimeRef.current,
@@ -231,7 +224,7 @@ export function PipelineProvider({ children }: { children: ReactNode }) {
   const poll = useCallback(() => {
     if (!triggeredAtRef.current) return;
 
-    fetch(`/api/admin/pipeline-runs?since=${triggeredAtRef.current}`)
+    fetch(`/api/admin/pipeline-runs?since=${triggeredAtRef.current}&expected=${expectedRef.current}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data: PollResponse | null) => {
         if (data) processPollData(data);
@@ -250,13 +243,14 @@ export function PipelineProvider({ children }: { children: ReactNode }) {
 
     activeRef.current = true;
     triggeredAtRef.current = session.triggeredAt;
+    expectedRef.current = session.totalSites;
     startTimeRef.current = session.startTime;
     setRunning(true);
     setStartTime(session.startTime);
     setTotalSites(session.totalSites);
     setStages({ crawl: { status: "active" }, publish: { status: "pending" } });
 
-    fetch(`/api/admin/pipeline-runs?since=${session.triggeredAt}`)
+    fetch(`/api/admin/pipeline-runs?since=${session.triggeredAt}&expected=${session.totalSites}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data: PollResponse | null) => {
         if (data) processPollData(data);
@@ -304,9 +298,11 @@ export function PipelineProvider({ children }: { children: ReactNode }) {
             throw new Error((data as { error?: string }).error ?? `HTTP ${res.status}`);
           }
 
-          const result = (await res.json()) as { triggeredAt: string };
+          const result = (await res.json()) as { triggeredAt: string; totalSites: number };
           triggeredAtRef.current = result.triggeredAt;
-          saveSession({ triggeredAt: result.triggeredAt, totalSites: config.siteIds?.length || 27, startTime: now });
+          expectedRef.current = result.totalSites;
+          setTotalSites(result.totalSites);
+          saveSession({ triggeredAt: result.triggeredAt, totalSites: result.totalSites, startTime: now });
 
           pollTimerRef.current = setInterval(poll, POLL_INTERVAL_MS);
         } catch (err) {

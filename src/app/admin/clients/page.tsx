@@ -1,4 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
+import { getDb } from "@/lib/db";
 import Link from "next/link";
 import { ClientActions } from "./client-actions";
 
@@ -36,15 +36,7 @@ function relativeTime(value: string) {
 }
 
 async function getClients() {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_KEY;
-  if (!url || !key || url.includes("your-project-ref")) {
-    return [] as ClientRow[];
-  }
-
-  const supabase = createClient(url, key, {
-    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-  });
+  const supabase = await getDb();
 
   const { data } = await supabase
     .from("clients")

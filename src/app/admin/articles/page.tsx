@@ -1,7 +1,9 @@
-import { createClient } from "@supabase/supabase-js";
+import { getDb } from "@/lib/db";
 import { ARTICLE_CATEGORIES } from "@/types/article";
 import SourceFilter from "./source-filter";
 import { ArticleTable } from "@/components/admin/article-table";
+
+export const dynamic = "force-dynamic";
 
 type ArticleRow = {
   id: string;
@@ -24,15 +26,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 async function getArticles(searchParams: Record<string, string | undefined>) {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_KEY;
-  if (!url || !key || url.includes("your-project-ref")) {
-    return { data: [] as ArticleRow[], total: 0 };
-  }
-
-  const supabase = createClient(url, key, {
-    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-  });
+  const supabase = await getDb();
 
   const page = Number(searchParams.page ?? "1");
   const limit = 20;

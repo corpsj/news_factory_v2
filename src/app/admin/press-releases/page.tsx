@@ -1,5 +1,7 @@
-import { createClient } from "@supabase/supabase-js";
+import { getDb } from "@/lib/db";
 import { PressReleaseTable } from "@/components/admin/press-release-table";
+
+export const dynamic = "force-dynamic";
 
 type PressReleaseRow = {
   id: string;
@@ -20,15 +22,7 @@ const STATUS_LABELS: Record<string, string> = {
 async function getPressReleases(
   searchParams: Record<string, string | undefined>,
 ) {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_KEY;
-  if (!url || !key || url.includes("your-project-ref")) {
-    return { data: [] as PressReleaseRow[], total: 0 };
-  }
-
-  const supabase = createClient(url, key, {
-    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-  });
+  const supabase = await getDb();
 
   const page = Number(searchParams.page ?? "1");
   const limit = 20;

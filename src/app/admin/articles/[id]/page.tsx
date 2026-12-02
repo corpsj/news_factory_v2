@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { DeleteButton } from "@/components/admin/delete-button";
 import { notFound } from "next/navigation";
-import { createClient } from "@supabase/supabase-js";
+import { getDb } from "@/lib/db";
+
+export const dynamic = "force-dynamic";
 
 type Article = {
   id: string;
@@ -46,15 +48,7 @@ const STATUS_STYLES: Record<string, string> = {
 };
 
 async function getArticle(id: string): Promise<Article | null> {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_KEY;
-  if (!url || !key || url.includes("your-project-ref")) {
-    return null;
-  }
-
-  const supabase = createClient(url, key, {
-    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-  });
+  const supabase = await getDb();
 
   const { data, error } = await supabase
     .from("articles")

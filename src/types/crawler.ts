@@ -1,4 +1,5 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { ImagesLike, R2Like } from "@/lib/cf/bindings";
+import type { Db } from "@/lib/db";
 
 export type ParserType =
   | "gwangju-do"
@@ -91,7 +92,9 @@ export type CrawlRunResult = {
 };
 
 export type CrawlerDependencies = {
-  supabase: SupabaseClient;
+  db: Db;
+  media: R2Like;
+  images?: ImagesLike;
   fetchHtml: (url: string) => Promise<string>;
-  fetchBinary: (url: string, options?: { referer?: string }) => Promise<Buffer>;
+  fetchBinary: (url: string, options?: { referer?: string }) => Promise<Uint8Array>;
 };

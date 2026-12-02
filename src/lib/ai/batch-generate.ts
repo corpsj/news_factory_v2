@@ -1,7 +1,6 @@
 import { load } from "cheerio";
 import type { Element } from "domhandler";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { createClient } from "@supabase/supabase-js";
+import { getDb, type Db } from "@/lib/db";
 import type {
   BatchGenerateOptions,
   BatchGenerateResult,
@@ -94,14 +93,6 @@ export function contentToArticleBody(html: string): string {
   return result.replace(/\n{3,}/g, "\n\n").trim();
 }
 
-function requiredEnv(name: string) {
-  const value = process.env[name];
-  if (!value) {
-    throw new Error(`Missing required environment variable: ${name}`);
-  }
-  return value;
-}
-
 function normalizeLimit(limit?: number) {
   if (!Number.isFinite(limit)) {
     return 10;
@@ -109,22 +100,8 @@ function normalizeLimit(limit?: number) {
   return Math.max(1, Math.floor(limit as number));
 }
 
-function getSupabaseClient(client?: SupabaseClient) {
-  if (client) {
-    return client;
-  }
-
-  return createClient(requiredEnv("SUPABASE_URL"), requiredEnv("SUPABASE_SERVICE_KEY"), {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false,
-      detectSessionInUrl: false,
-    },
-  });
-}
-
-async function fetchUnprocessedPressReleases(supabase: SupabaseClient, limit: number) {
-  const response = await supabase
+async function fetchUnprocessedPressReleases(db: Db, limit: number) {
+  const response = await db
     .from("press_releases")
     .select("id,source,title,content,link,images,published_at")
     .in("status", ["collected", "embedded"])
@@ -139,10 +116,10 @@ async function fetchUnprocessedPressReleases(supabase: SupabaseClient, limit: nu
 }
 
 async function savePassthroughArticle(
-  supabase: SupabaseClient,
+  db: Db,
   pressRelease: PressReleaseForArticleGeneration,
 ) {
-  const insertResponse = await supabase.from("articles").insert({
+  const insertResponse = await db.from("articles").insert({
     press_release_id: pressRelease.id,
     title: pressRelease.title,
     subtitle: null,
@@ -160,14 +137,14 @@ async function savePassthroughArticle(
 }
 
 async function publishArticle(
-  supabase: SupabaseClient,
+  db: Db,
   pressRelease: PressReleaseForArticleGeneration,
 ) {
-  await savePassthroughArticle(supabase, pressRelease);
+  await savePassthroughArticle(db, pressRelease);
 }
 
-async function markPressReleaseProcessed(supabase: SupabaseClient, pressReleaseId: string) {
-  const updateResponse = await supabase
+async function markPressReleaseProcessed(db: Db, pressReleaseId: string) {
+  const updateResponse = await db
     .from("press_releases")
     .update({
       status: "processed",
@@ -182,12 +159,12 @@ async function markPressReleaseProcessed(supabase: SupabaseClient, pressReleaseI
 
 export async function generateSingleArticle(
   pressReleaseId: string,
-  client?: SupabaseClient,
+  client?: Db,
   options: Pick<BatchGenerateOptions, "verbose"> = {},
 ) {
-  const supabase = getSupabaseClient(client);
+  const db = client ?? (await getDb());
 
-  const response = await supabase
+  const response = await db
     .from("press_releases")
     .select("id,source,title,content,link,images,published_at,status")
     .eq("id", pressReleaseId)
@@ -208,8 +185,8 @@ export async function generateSingleArticle(
     console.log(`Creating article from press release: ${pressRelease.title}`);
   }
 
-  await publishArticle(supabase, pressRelease);
-  await markPressReleaseProcessed(supabase, pressRelease.id);
+  await publishArticle(db, pressRelease);
+  await markPressReleaseProcessed(db, pressRelease.id);
 
   return {
     pressRelease,
@@ -218,11 +195,11 @@ export async function generateSingleArticle(
 
 export async function generateEmbeddedPressReleaseArticles(
   options: BatchGenerateOptions = {},
-  client?: SupabaseClient,
+  client?: Db,
 ): Promise<BatchGenerateResult> {
-  const supabase = getSupabaseClient(client);
+  const db = client ?? (await getDb());
   const limit = normalizeLimit(options.limit);
-  const queue = await fetchUnprocessedPressReleases(supabase, limit);
+  const queue = await fetchUnprocessedPressReleases(db, limit);
 
   let generated = 0;
   let failed = 0;
@@ -233,8 +210,8 @@ export async function generateEmbeddedPressReleaseArticles(
         console.log(`Creating article from press release: ${pressRelease.title}`);
       }
 
-      await publishArticle(supabase, pressRelease);
-      await markPressReleaseProcessed(supabase, pressRelease.id);
+      await publishArticle(db, pressRelease);
+      await markPressReleaseProcessed(db, pressRelease.id);
       generated += 1;
     } catch (error) {
       failed += 1;

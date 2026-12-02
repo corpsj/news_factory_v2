@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { createClient } from "@supabase/supabase-js";
+import { getDb } from "@/lib/db";
 import { ClientDetailActions } from "./client-detail-actions";
+
+export const dynamic = "force-dynamic";
 
 type ClientDetail = {
   id: string;
@@ -47,15 +49,7 @@ function formatActivePeriod(createdAt: string): string {
 }
 
 async function getClient(id: string): Promise<ClientDetail> {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_KEY;
-  if (!url || !key || url.includes("your-project-ref")) {
-    notFound();
-  }
-
-  const supabase = createClient(url, key, {
-    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-  });
+  const supabase = await getDb();
 
   const { data, error } = await supabase
     .from("clients")

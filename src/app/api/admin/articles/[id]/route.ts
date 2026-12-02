@@ -1,38 +1,12 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { getDb } from "@/lib/db";
 
 type RouteParams = { params: Promise<{ id: string }> };
 
-function requiredEnv(name: string) {
-  const value = process.env[name];
-  if (!value) throw new Error(`Missing: ${name}`);
-  return value;
-}
-
-function isAuthorized(request: Request) {
-  const cronSecret = process.env.CRON_SECRET;
-  const authHeader = request.headers.get("authorization");
-  const isAdmin = cronSecret && authHeader === `Bearer ${cronSecret}`;
-  const origin = request.headers.get("origin") ?? "";
-  const referer = request.headers.get("referer") ?? "";
-  const isSameOrigin = origin.includes("localhost") || referer.includes("/admin");
-  return Boolean(isAdmin || isSameOrigin);
-}
-
-function getSupabaseAdmin() {
-  return createClient(requiredEnv("SUPABASE_URL"), requiredEnv("SUPABASE_SERVICE_KEY"), {
-    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-  });
-}
-
 export async function DELETE(request: Request, { params }: RouteParams) {
   try {
-    if (!isAuthorized(request)) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
     const { id } = await params;
-    const supabase = getSupabaseAdmin();
+    const supabase = await getDb();
 
     const { data, error } = await supabase
       .from("articles")

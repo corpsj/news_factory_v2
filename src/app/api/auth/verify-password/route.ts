@@ -1,47 +1,30 @@
-import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-
-const SITE_PASSWORD = process.env.SITE_PASSWORD?.trim();
-const VALID_TOKEN = "nf2_site_access_granted";
+import { getEnv } from "@/lib/cf/bindings";
+import { SESSION_TTL_SEC, SITE_COOKIE, safeEqual, signSession } from "@/lib/auth/site-session";
 
 export async function POST(request: Request) {
   try {
-    if (!SITE_PASSWORD) {
-      console.error("[Auth] SITE_PASSWORD environment variable is not set");
+    const env = await getEnv();
+    const sitePassword = env.SITE_PASSWORD?.trim();
+    if (!sitePassword || !env.AUTH_SECRET) {
+      console.error("[Auth] SITE_PASSWORD 또는 AUTH_SECRET이 설정되지 않았습니다");
       return NextResponse.json({ error: "Server configuration error" }, { status: 500 });
     }
 
-    const { password } = await request.json();
-    const trimmedPassword = password?.trim();
-
-    console.log("[Auth] Password attempt received");
-    console.log("[Auth] Password length:", trimmedPassword?.length);
-    console.log("[Auth] Expected length:", SITE_PASSWORD.length);
-
-    if (trimmedPassword !== SITE_PASSWORD) {
-      console.log("[Auth] Password mismatch");
-      return NextResponse.json(
-        { error: "Invalid password" },
-        { status: 401 }
-      );
+    const { password } = (await request.json()) as { password?: string };
+    if (typeof password !== "string" || !safeEqual(password.trim(), sitePassword)) {
+      return NextResponse.json({ error: "Invalid password" }, { status: 401 });
     }
 
-    console.log("[Auth] Password verified successfully");
-
-    const cookieStore = await cookies();
-    const isProduction = process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production";
-
-    console.log("[Auth] Setting cookie - production:", isProduction);
-
-    cookieStore.set("site_access", VALID_TOKEN, {
+    const response = NextResponse.json({ success: true });
+    response.cookies.set(SITE_COOKIE, await signSession(env.AUTH_SECRET), {
       httpOnly: true,
-      secure: isProduction,
+      secure: new URL(request.url).protocol === "https:",
       sameSite: "lax",
-      maxAge: 60 * 60 * 24 * 30, // 30 days
+      maxAge: SESSION_TTL_SEC,
       path: "/",
     });
-
-    return NextResponse.json({ success: true });
+    return response;
   } catch {
     return NextResponse.json({ error: "Bad request" }, { status: 400 });
   }

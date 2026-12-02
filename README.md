@@ -13,9 +13,9 @@
 뉴스 팩토리는 다음과 같은 단계를 거쳐 일을 합니다.
 
 1. 자동 시작: 정해진 시간(아침, 점심, 저녁)이 되면 컴퓨터가 자동으로 수집 로봇을 깨웁니다.
-2. 정보 수집: 로봇이 광주와 전남의 27개 관공서 홈페이지를 방문해서 새로운 글이 있는지 확인하고 내용을 가져옵니다. 이 과정을 크롤링이라고 부릅니다.
+2. 정보 수집: 사이트마다 작업이 큐(Cloudflare Queues)에 쌓이고, 로봇이 광주와 전남의 27개 관공서 홈페이지를 방문해서 새로운 글이 있는지 확인하고 내용을 가져옵니다. 이 과정을 크롤링이라고 부릅니다.
 3. 저장: 가져온 원본 글들을 안전하게 데이터베이스 창고에 차곡차곡 쌓아둡니다.
-4. 기사 작성: 인공지능이 창고에 저장된 원본 내용을 읽고, 핵심 내용을 파악해서 부드러운 말투의 기사로 다시 씁니다.
+4. 기사 작성: 수집한 보도자료 본문을 정리해 기사로 저장합니다(현재는 AI 재작성 없이 본문을 그대로 정리하는 방식).
 5. 배달: 완성된 기사들은 필요한 사람들이 언제든지 가져갈 수 있도록 문을 열어둡니다. 이것을 API라고 합니다.
 
 ## 사용된 기술
@@ -24,10 +24,9 @@
 
 * Next.js 16.1.6 (React 19): 웹사이트의 뼈대와 화면을 만드는 가장 현대적인 도구입니다.
 * TypeScript: 프로그램 코드를 짤 때 실수를 줄여주는 똑똑한 언어입니다.
-* Supabase: 수집한 정보를 잃어버리지 않게 보관하는 튼튼한 온라인 창고입니다.
+* Cloudflare(Workers, D1, R2, Queues, Images, Cron Triggers): 앱 실행, 데이터베이스, 이미지 저장, 사이트별 수집 작업 분배, 정기 실행을 모두 맡습니다. `@opennextjs/cloudflare`로 Next.js를 배포합니다.
 * Tailwind CSS v4: 웹사이트의 색깔이나 모양을 예쁘게 꾸며주는 도구입니다.
 * Cheerio: 홈페이지에 있는 글자들 중에서 필요한 내용만 쏙쏙 뽑아오는 분석 도구입니다.
-* Axios: 인터넷을 통해 다른 컴퓨터와 정보를 주고받는 통신 수단입니다.
 * p-limit: 너무 많은 정보를 한꺼번에 요청해서 상대방 웹사이트가 힘들어하지 않게 조절해주는 장치입니다.
 * bcryptjs: 비밀번호를 암호로 바꿔서 아무도 볼 수 없게 보호하는 보안 기술입니다.
 
@@ -56,85 +55,56 @@
 
 ## 시작하기 (로컬 실행 방법)
 
-내 컴퓨터에서 이 프로젝트를 실행해보려면 다음 순서대로 따라 하세요.
+Node.js 22 이상이 필요합니다.
 
-1. 프로젝트 파일을 내 컴퓨터로 가져옵니다.
-```bash
-git clone https://github.com/your-repo/news-factory_v2
-cd news-factory_v2
-```
-
-2. 필요한 도구들을 설치합니다.
 ```bash
 npm install
+cp .dev.vars.example .dev.vars          # 값을 채웁니다
+npx wrangler d1 migrations apply news-factory --local
+npm run preview                          # 빌드 후 로컬 workerd에서 실행 (D1·R2·Queue·Images 로컬 에뮬레이션)
 ```
 
-3. 환경 설정 파일을 만듭니다. .env.example 파일을 복사해서 .env.local 파일을 만들고 내용을 채워 넣으세요.
+주소: http://localhost:8787 (비밀번호 화면 → 관리자 화면 `/admin`)
 
-4. 프로그램을 실행합니다.
+검증: `npm run typecheck`, `npm run lint`, `npm test` (D1 호환 계층은 node:sqlite로 실제 스키마에 대해 시험합니다).
+사이트 파서 점검: `npm run verify:sites`, `npm run verify:parsers`.
+
+## Cloudflare 배포
+
+구성: Worker 하나가 웹(Next.js)·Cron Trigger·Queue 소비자를 모두 맡습니다. (`wrangler.jsonc`, `cloudflare/worker.ts`)
+
+| 바인딩 | 용도 |
+| --- | --- |
+| `DB` (D1 `news-factory`) | 보도자료·기사·클라이언트·수집 로그·수집 설정 (`migrations/`) |
+| `MEDIA` (R2 `news-factory-media`) | 수집한 보도 이미지. `/media/<경로>` 로 서빙, API 응답에서는 절대 주소로 바뀝니다 |
+| `IMAGES` | 이미지를 1920px 이내 WebP로 변환 (실패하면 원본 저장) |
+| `CRAWL_QUEUE` (Queue `news-factory-crawl`) | 사이트당 메시지 1건 = 수집 작업 1건 |
+| `NEXT_INC_CACHE_R2_BUCKET` | OpenNext 증분 캐시 |
+
+수집 흐름: Cron Trigger가 **매시 정각** 실행 → 설정(`crawl_settings.schedule_hours`, KST, 기본 6·12·18시)에 맞는 시각이면 활성 사이트마다 큐에 작업을 넣음 → 소비자가 사이트 하나씩 수집·이미지 저장·기사 생성 후 `crawl_logs`에 기록.
+수동 수집은 관리자 화면 `수집` 메뉴(사이트·기간 선택) 또는 `POST /api/admin/trigger-crawl`(siteIds, maxPages, limitPerSite, dateRange), 자동화는 `GET /api/cron/crawl` + `Authorization: Bearer $CRON_SECRET`.
+
+**Workers Paid($5/월) 필요**: 수집·파싱이 요청당 CPU 10ms(무료 한도)를 넘고, 큐 소비자의 CPU 한도를 늘려 쓰기 때문입니다.
+
+최초 1회:
 ```bash
-npm run dev
+npx wrangler d1 create news-factory            # 출력된 database_id를 wrangler.jsonc에 입력
+npx wrangler r2 bucket create news-factory-media
+npx wrangler r2 bucket create news-factory-opennext-cache
+npx wrangler queues create news-factory-crawl
+npx wrangler d1 migrations apply news-factory --remote
+npm run deploy                                  # 첫 배포 후에 시크릿을 등록할 수 있습니다
+for k in SITE_PASSWORD AUTH_SECRET CRON_SECRET; do npx wrangler secret put $k; done
+```
+`AUTH_SECRET`은 `openssl rand -hex 32` 같은 임의 문자열입니다. 배포는 이후 `npm run deploy` 입니다.
+
+기존 Supabase 데이터 이전(1회):
+```bash
+export SUPABASE_URL=... SUPABASE_SERVICE_KEY=...
+node scripts/migrate-from-supabase.mjs db    ./export     # data.sql 생성 (Supabase는 읽기만)
+node scripts/migrate-from-supabase.mjs media ./export     # 이미지 내려받기
+npx wrangler d1 execute news-factory --remote --file export/data.sql
+node scripts/upload-media.mjs ./export --remote           # R2 업로드
 ```
 
-5. 이제 인터넷 창을 열고 주소를 입력하세요.
-* 일반 화면: http://localhost:3000
-* 관리자 화면: http://localhost:3000/admin
-
-## 관리자 대시보드
-
-관리자만 들어갈 수 있는 특별한 페이지들이 8개 있습니다.
-
-* 대시보드: 지금 몇 개의 기사가 모였는지 요약해서 보여줍니다.
-* 보도자료 관리: 수집한 원본 글들의 목록을 보고 필요 없는 것은 지울 수 있습니다.
-* 기사 관리: 인공지능이 쓴 기사들을 확인하고 관리합니다.
-* 크롤링 수동 실행: 정해진 시간까지 기다리지 않고 지금 바로 정보를 수집하게 시킵니다.
-* 크롤링 모니터링: 지금 로봇이 어느 홈페이지에서 정보를 가져오고 있는지 실시간으로 확인합니다.
-* 크롤링 설정: 특정 지역의 수집 기능을 켜거나 끌 수 있습니다.
-* API 클라이언트 관리: 외부에서 정보를 가져갈 수 있는 권한 카드(키)를 만들어줍니다.
-* 통계: 날짜별로 얼마나 많은 정보가 들어왔는지 숫자로 자세히 보여줍니다.
-
-## API 사용법
-
-다른 프로그램이 뉴스 기사를 가져갈 때 사용하는 길입니다.
-
-* 기사 목록 가져오기: GET /api/v1/articles
-* 기사 하나만 자세히 보기: GET /api/v1/articles/:id
-* 주제 목록 보기: GET /api/v1/categories
-* 지역 목록 보기: GET /api/v1/regions
-
-정보를 가져가려면 관리자 화면에서 발급받은 비밀번호(Bearer 토큰)가 필요합니다. 너무 자주 요청하면 잠시 제한될 수 있습니다.
-
-## 스크립트 목록
-
-명령어를 통해 특정 일만 시킬 수 있는 13가지 도구입니다.
-
-1. run-pipeline.ts: 수집부터 기사 작성까지 전체 과정을 한 번에 실행합니다.
-2. crawl.ts: 홈페이지에서 정보를 가져오는 일만 시킵니다.
-3. generate.ts: 이미 가져온 정보를 바탕으로 인공지능에게 기사를 쓰게 합니다.
-4. embed.ts: 정보를 나중에 찾기 쉽게 특수한 숫자 형태로 변환합니다.
-5. list-sites.ts: 지금 수집하고 있는 27개 사이트가 어디인지 목록을 보여줍니다.
-6. test-crawl.ts: 특정 사이트에서 정보를 잘 가져오는지 미리 확인해봅니다.
-7. test-detail.ts: 특정 글의 내용을 로봇이 잘 읽는지 시험해봅니다.
-8. count-pr.ts: 지금까지 수집한 원본 글이 총 몇 개인지 숫자를 알려줍니다.
-9. reprocess.ts: 이미 기사가 있어도 인공지능에게 다시 써달라고 시킵니다.
-10. reset-articles.ts: 만들어진 기사들을 전부 지우고 처음부터 다시 시작합니다.
-11. delete-all-prs.ts: 수집한 모든 원본 글을 깨끗이 지웁니다.
-12. check-crawl-settings.ts: 현재 수집 규칙들이 잘 설정되어 있는지 확인합니다.
-13. setup-crawl-settings.ts: 수집 규칙들을 처음 상태로 정렬합니다.
-
-## 환경 변수
-
-프로그램이 작동하는 데 필요한 비밀 정보들입니다. .env 파일에 적어줍니다.
-
-* SUPABASE_URL: 정보 저장고의 주소입니다.
-* SUPABASE_SERVICE_KEY: 저장고를 관리하는 강력한 열쇠입니다.
-* SUPABASE_ANON_KEY: 저장고의 정보를 읽을 때 쓰는 공개 열쇠입니다.
-* OLLAMA_API_URL: 나중에 사용할 다른 인공지능 도구의 주소입니다.
-* OPENROUTER_API_KEY: 기사를 써주는 인공지능을 사용하기 위한 통행료 카드입니다.
-* OPENROUTER_MODEL: 인공지능 모델의 이름을 적습니다.
-* CRON_SECRET: 정해진 시간마다 자동으로 작동하게 하는 비밀 신호입니다.
-* SITE_PASSWORD: 관리자 화면에 들어갈 때 쓰는 비밀번호입니다.
-
-## 자동 실행 (GitHub Actions)
-
-이 프로그램은 사람이 직접 실행하지 않아도 매일 3번 스스로 일을 시작합니다. 한국 시간으로 아침 6시, 낮 12시, 저녁 6시에 로봇이 깨어나서 27개 사이트를 돌아다니며 새로운 소식을 찾습니다. 이를 통해 우리는 항상 최신 지역 소식을 놓치지 않고 확인할 수 있습니다.
+알려진 제약: Workers는 인증서가 잘못된 사이트에 접속할 수 없습니다(예전 `ALLOW_INSECURE_TLS` 없음). 해당 사이트는 `crawl_logs`에 실패로 남습니다.

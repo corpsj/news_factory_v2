@@ -1,25 +1,6 @@
 import { NextResponse } from "next/server";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { getDb, type Db } from "@/lib/db";
 import bcrypt from "bcryptjs";
-
-function requiredEnv(name: string) {
-  const value = process.env[name];
-  if (!value) {
-    throw new Error(`Missing required environment variable: ${name}`);
-  }
-  return value;
-}
-
-function getSupabaseClient(client?: SupabaseClient) {
-  if (client) return client;
-  return createClient(requiredEnv("SUPABASE_URL"), requiredEnv("SUPABASE_SERVICE_KEY"), {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false,
-      detectSessionInUrl: false,
-    },
-  });
-}
 
 export interface AuthenticatedClient {
   id: string;
@@ -33,7 +14,7 @@ export interface AuthResult {
 
 export async function authenticateRequest(
   request: Request,
-  client?: SupabaseClient,
+  client?: Db,
 ): Promise<AuthResult | NextResponse> {
   const authHeader = request.headers.get("authorization");
 
@@ -52,7 +33,7 @@ export async function authenticateRequest(
     );
   }
 
-  const supabase = getSupabaseClient(client);
+  const supabase = client ?? (await getDb());
   const apiKeyPrefix = apiKey.slice(0, 12);
 
   const toRequestCount = (value: number | string | null | undefined) => {
@@ -64,8 +45,9 @@ export async function authenticateRequest(
     return 0;
   };
 
-  const trackUsage = (targetClientId: string, requestCount: number) => {
-    void supabase
+  // 질의 빌더는 await할 때만 실행되므로(Workers에서는 응답 후 미완료 작업이 끊기기도 한다) 결과를 기다린다.
+  const trackUsage = async (targetClientId: string, requestCount: number) => {
+    await supabase
       .from("clients")
       .update({
         last_used_at: new Date().toISOString(),
@@ -93,7 +75,7 @@ export async function authenticateRequest(
   if (prefixedClient) {
     const match = await bcrypt.compare(apiKey, prefixedClient.api_key_hash);
     if (match) {
-      trackUsage(prefixedClient.id, toRequestCount(prefixedClient.request_count));
+      await trackUsage(prefixedClient.id, toRequestCount(prefixedClient.request_count));
       return {
         client: {
           id: prefixedClient.id,
@@ -129,7 +111,7 @@ export async function authenticateRequest(
   for (const row of clients) {
     const match = await bcrypt.compare(apiKey, row.api_key_hash);
     if (match) {
-      trackUsage(row.id, toRequestCount(row.request_count));
+      await trackUsage(row.id, toRequestCount(row.request_count));
       return {
         client: {
           id: row.id,

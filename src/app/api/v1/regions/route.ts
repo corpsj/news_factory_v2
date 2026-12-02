@@ -1,20 +1,8 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { getDb } from "@/lib/db";
 import { authenticateRequest, isAuthError } from "@/lib/api/auth";
 import { checkRateLimit, getRateLimitHeaders } from "@/lib/api/rate-limit";
 import { withCors, corsPreflightResponse } from "@/lib/api/cors";
-
-function requiredEnv(name: string) {
-  const value = process.env[name];
-  if (!value) throw new Error(`Missing required environment variable: ${name}`);
-  return value;
-}
-
-function getSupabaseAdmin() {
-  return createClient(requiredEnv("SUPABASE_URL"), requiredEnv("SUPABASE_SERVICE_KEY"), {
-    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-  });
-}
 
 export async function OPTIONS() {
   return corsPreflightResponse();
@@ -27,7 +15,7 @@ export async function GET(request: Request) {
   const rateLimitResponse = checkRateLimit(auth.client.id);
   if (rateLimitResponse) return withCors(rateLimitResponse);
 
-  const supabase = getSupabaseAdmin();
+  const supabase = await getDb();
 
   const { data, error } = await supabase
     .from("articles")

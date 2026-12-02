@@ -1,6 +1,4 @@
-import axios from "axios";
 import { load } from "cheerio";
-import https from "node:https";
 import { parseKoreanDate } from "@/lib/crawl/date";
 import { extractAttachments, isNonContentImage, stripNoiseFromBody } from "@/lib/crawl/parsers/common";
 import type { ParsedArticle, SiteParser } from "@/types/crawler";
@@ -112,10 +110,6 @@ export const parseDamyang: SiteParser = async (ctx) => {
   const listUrl = new URL(ctx.site.listUrl);
   const baseOrigin = listUrl.origin;
   const listParams = extractRequiredParams(ctx.site.listUrl);
-  const allowInsecureTls = process.env.ALLOW_INSECURE_TLS === "1";
-  const httpsAgent = allowInsecureTls
-    ? new https.Agent({ rejectUnauthorized: false })
-    : undefined;
 
   const baseHeaders: Record<string, string> = {
     "User-Agent":
@@ -124,21 +118,20 @@ export const parseDamyang: SiteParser = async (ctx) => {
     Referer: ctx.site.listUrl,
   };
 
-  const listResponse = await axios.get<string>(ctx.site.listUrl, {
+  const timeout = () => AbortSignal.timeout(25_000);
+  const listResponse = await fetch(ctx.site.listUrl, {
     headers: {
       ...baseHeaders,
       Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     },
-    responseType: "text",
-    transformResponse: [(value) => value],
-    maxRedirects: 5,
-    timeout: 25_000,
-    httpsAgent,
-    validateStatus: (status) => status >= 200 && status < 400,
+    redirect: "follow",
+    signal: timeout(),
   });
+  if (!listResponse.ok) throw new Error(`HTTP ${listResponse.status} ${ctx.site.listUrl}`);
+  await listResponse.arrayBuffer();
 
-  const jsessionCookie = extractJSessionIdCookie(listResponse.headers["set-cookie"]);
-  const ajaxUrl = new URL("/board/getContentsList", baseOrigin).toString();
+  const jsessionCookie = extractJSessionIdCookie(listResponse.headers.getSetCookie());
+  const ajaxUrl = new URL("/board/getContentsList", baseOrigin);
   const ajaxHeaders: Record<string, string> = {
     ...baseHeaders,
     Accept: "application/json",
@@ -146,28 +139,27 @@ export const parseDamyang: SiteParser = async (ctx) => {
     Cookie: jsessionCookie,
   };
 
-  await axios.get<DamyangApiResponse>(ajaxUrl, {
-    headers: ajaxHeaders,
-    params: {
-      boardId: listParams.boardId,
-      domainId: listParams.domainId,
-      contentsSid: listParams.contentsSid,
-      menuCd: listParams.menuCd,
-      pageIndex: 1,
-      recordCountPerPage: 10,
-    },
-    timeout: 25_000,
-    httpsAgent,
-    validateStatus: (status) => status >= 200 && status < 400,
-  });
+  const callApi = async (params: Record<string, string | number | boolean>): Promise<DamyangApiResponse> => {
+    const url = new URL(ajaxUrl);
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
+    const res = await fetch(url, { headers: ajaxHeaders, signal: timeout() });
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${url.pathname}`);
+    return (await res.json()) as DamyangApiResponse;
+  };
 
-  const dataResponse = await axios.get<DamyangApiResponse>(ajaxUrl, {
-    headers: ajaxHeaders,
-    params: {
-      boardId: listParams.boardId,
-      domainId: listParams.domainId,
-      contentsSid: listParams.contentsSid,
-      menuCd: listParams.menuCd,
+  const baseParams = {
+    boardId: listParams.boardId,
+    domainId: listParams.domainId,
+    contentsSid: listParams.contentsSid,
+    menuCd: listParams.menuCd,
+  };
+
+  // 첫 호출은 서버 세션을 데우는 용도(기존 동작 유지)
+  await callApi({ ...baseParams, pageIndex: 1, recordCountPerPage: 10 }).catch(() => undefined);
+
+  const dataResponse = {
+    data: await callApi({
+      ...baseParams,
       pageIndex: 1,
       recordCountPerPage: ctx.limit,
       orderCondition: "",
@@ -177,11 +169,8 @@ export const parseDamyang: SiteParser = async (ctx) => {
       ROW_CNT: ctx.limit,
       BEGIN_ROW_IDX: 1,
       CUR_PAGE_IDX: 1,
-    },
-    timeout: 25_000,
-    httpsAgent,
-    validateStatus: (status) => status >= 200 && status < 400,
-  });
+    }),
+  };
 
   const boardContents = dataResponse.data.RSLT_DATA?.boardContentsList;
   if (!Array.isArray(boardContents) || boardContents.length === 0) {

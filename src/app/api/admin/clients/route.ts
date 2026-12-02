@@ -1,42 +1,11 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { getDb } from "@/lib/db";
+import { generateApiKey } from "@/lib/api/keys";
 import bcrypt from "bcryptjs";
-import crypto from "node:crypto";
-
-function requiredEnv(name: string) {
-  const value = process.env[name];
-  if (!value) throw new Error(`Missing: ${name}`);
-  return value;
-}
-
-function generateApiKey() {
-  return `nf_live_${crypto.randomBytes(32).toString("hex")}`;
-}
-
-function isAuthorized(request: Request) {
-  const cronSecret = process.env.CRON_SECRET;
-  const authHeader = request.headers.get("authorization");
-  const isAdmin = cronSecret && authHeader === `Bearer ${cronSecret}`;
-  const origin = request.headers.get("origin") ?? "";
-  const referer = request.headers.get("referer") ?? "";
-  const isSameOrigin = origin.includes("localhost") || referer.includes("/admin");
-
-  return Boolean(isAdmin || isSameOrigin);
-}
-
-function getSupabaseAdmin() {
-  return createClient(requiredEnv("SUPABASE_URL"), requiredEnv("SUPABASE_SERVICE_KEY"), {
-    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-  });
-}
 
 export async function GET(request: Request) {
   try {
-    if (!isAuthorized(request)) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const supabase = getSupabaseAdmin();
+    const supabase = await getDb();
 
     const { data, error } = await supabase
       .from("clients")
@@ -59,10 +28,6 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    if (!isAuthorized(request)) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
     const body = await request.json();
     const name = body.name?.trim();
     const description = typeof body.description === "string" ? body.description.trim() : undefined;
@@ -76,7 +41,7 @@ export async function POST(request: Request) {
     const apiKeyPrefix = apiKey.slice(0, 12);
     const apiKeyLast4 = apiKey.slice(-4);
 
-    const supabase = getSupabaseAdmin();
+    const supabase = await getDb();
 
     const { data, error } = await supabase
       .from("clients")

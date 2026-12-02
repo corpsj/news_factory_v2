@@ -1,20 +1,10 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { getDb } from "@/lib/db";
+import { getEnv } from "@/lib/cf/bindings";
+import { absolutizeMedia } from "@/lib/crawl/images";
 import { authenticateRequest, isAuthError } from "@/lib/api/auth";
 import { checkRateLimit, getRateLimitHeaders } from "@/lib/api/rate-limit";
 import { withCors, corsPreflightResponse } from "@/lib/api/cors";
-
-function requiredEnv(name: string) {
-  const value = process.env[name];
-  if (!value) throw new Error(`Missing required environment variable: ${name}`);
-  return value;
-}
-
-function getSupabaseAdmin() {
-  return createClient(requiredEnv("SUPABASE_URL"), requiredEnv("SUPABASE_SERVICE_KEY"), {
-    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-  });
-}
 
 export async function OPTIONS() {
   return corsPreflightResponse();
@@ -38,7 +28,7 @@ export async function GET(request: Request) {
   const limit = Math.min(Math.max(parseInt(searchParams.get("limit") || "20", 10) || 20, 1), 100);
   const offset = Math.max(parseInt(searchParams.get("offset") || "0", 10) || 0, 0);
 
-  const supabase = getSupabaseAdmin();
+  const supabase = await getDb();
 
   let query = supabase
     .from("articles")
@@ -81,6 +71,7 @@ export async function GET(request: Request) {
     return withCors(NextResponse.json({ error: error.message }, { status: 500 }));
   }
 
+  const mediaBase = (await getEnv()).PUBLIC_BASE_URL || new URL(request.url).origin;
   const articles = (data || []).map((row) => ({
     id: row.id,
     title: row.title,
@@ -89,7 +80,7 @@ export async function GET(request: Request) {
     category: row.category,
     source: row.source,
     source_url: row.source_url,
-    images: row.images,
+    images: absolutizeMedia(row.images, mediaBase),
     published_at: row.created_at,
     processed_at: row.created_at,
   }));

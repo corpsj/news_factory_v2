@@ -1,5 +1,7 @@
-import { createClient } from "@supabase/supabase-js";
+import { getDb } from "@/lib/db";
 import { ARTICLE_CATEGORIES } from "@/types/article";
+
+export const dynamic = "force-dynamic";
 
 const CATEGORY_LABELS: Record<string, string> = {
   press_release: "보도자료",
@@ -26,15 +28,7 @@ const CATEGORY_COLORS: Record<string, string> = {
 type CategoryStat = { category: string; count: number };
 
 async function getStats() {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_KEY;
-  if (!url || !key || url.includes("your-project-ref")) {
-    return { categoryCounts: [] as CategoryStat[], totalArticles: 0, totalPR: 0, successRate: 0 };
-  }
-
-  const supabase = createClient(url, key, {
-    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-  });
+  const supabase = await getDb();
 
   const [artRes, prRes, crawlRes] = await Promise.all([
     supabase.from("articles").select("category"),

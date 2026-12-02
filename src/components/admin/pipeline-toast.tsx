@@ -6,11 +6,11 @@ import { usePipeline, STAGE_KEYS, STAGE_LABELS, formatElapsed } from "./pipeline
 
 export function PipelineToast() {
   const { running, showProgress, pipelineResult, error, completedCount, totalSites, stages, elapsedMs } = usePipeline();
-  const [dismissed, setDismissed] = useState(false);
-
-  useEffect(() => {
-    if (running) setDismissed(false);
-  }, [running]);
+  const [dismissedFor, setDismissedFor] = useState<unknown>(null);
+  // 새 실행이 시작되면(= running 이후 결과가 바뀌면) 닫힘 상태가 자동으로 풀린다.
+  const dismissKey: unknown = pipelineResult ?? (running ? "running" : "idle");
+  const dismissed = dismissedFor !== null && dismissedFor === dismissKey;
+  const setDismissed = (value: boolean) => setDismissedFor(value ? dismissKey : null);
 
   useEffect(() => {
     if (!pipelineResult || running) return;

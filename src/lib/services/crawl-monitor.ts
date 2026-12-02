@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { getDb, type Db } from "@/lib/db";
 import { SITES, SITES_BY_ID } from "@/config/sites";
 
 export type CrawlStatus = "success" | "failed" | "partial";
@@ -48,25 +48,6 @@ export interface SiteStatistics {
   avg_crawl_duration_ms: number;
 }
 
-function requiredEnv(name: string): string {
-  const value = process.env[name];
-  if (!value) {
-    throw new Error(`Missing required environment variable: ${name}`);
-  }
-  return value;
-}
-
-function getSupabaseClient(client?: SupabaseClient): SupabaseClient {
-  if (client) return client;
-  return createClient(requiredEnv("SUPABASE_URL"), requiredEnv("SUPABASE_SERVICE_KEY"), {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false,
-      detectSessionInUrl: false,
-    },
-  });
-}
-
 const CONSECUTIVE_FAILURE_THRESHOLD = 3;
 
 // Error keyword → failure reason classification for crawl diagnostics
@@ -111,9 +92,9 @@ interface CrawlLogRow {
 }
 
 export async function getAllSiteCrawlStatus(
-  client?: SupabaseClient,
+  client?: Db,
 ): Promise<SiteCrawlStatus[]> {
-  const supabase = getSupabaseClient(client);
+  const supabase = client ?? (await getDb());
 
   const { data: logs, error } = await supabase
     .from("crawl_logs")
@@ -206,9 +187,9 @@ function getPeriodStart(period: "daily" | "weekly" | "monthly"): string {
 
 export async function getCrawlStatistics(
   period: "daily" | "weekly" | "monthly",
-  client?: SupabaseClient,
+  client?: Db,
 ): Promise<CrawlStatistics> {
-  const supabase = getSupabaseClient(client);
+  const supabase = client ?? (await getDb());
   const since = getPeriodStart(period);
 
   const { data: logs, error } = await supabase
@@ -333,12 +314,12 @@ export interface SiteCrawlHistory {
 export async function getSiteCrawlHistory(
   siteId: string,
   limit = 20,
-  client?: SupabaseClient,
+  client?: Db,
 ): Promise<SiteCrawlHistory | null> {
   const site = SITES_BY_ID.get(siteId);
   if (!site) return null;
 
-  const supabase = getSupabaseClient(client);
+  const supabase = client ?? (await getDb());
 
   const { data: logs, error } = await supabase
     .from("crawl_logs")

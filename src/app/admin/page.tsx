@@ -1,4 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
+import { getDb } from "@/lib/db";
 import Link from "next/link";
 
 export const dynamic = "force-dynamic";
@@ -15,21 +15,7 @@ function formatRelativeTime(date: Date): string {
 }
 
 async function getDashboardStats() {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_KEY;
-
-  if (!url || !key || url.includes("your-project-ref")) {
-    return {
-      pressReleases: { total: 0, collected: 0, embedded: 0, processed: 0 },
-      articles: { total: 0 },
-      clients: { total: 0, active: 0 },
-      recentCrawl: null as string | null,
-    };
-  }
-
-  const supabase = createClient(url, key, {
-    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-  });
+  const supabase = await getDb();
 
   const [prCount, artCount, clientCount, lastCrawl] = await Promise.all([
     supabase.from("press_releases").select("status", { count: "exact", head: true }),

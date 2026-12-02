@@ -1,12 +1,10 @@
-import pLimit from "p-limit";
-import { SITES, SITES_BY_ID } from "@/config/sites";
+import { SITES_BY_ID } from "@/config/sites";
 import { createHttpClient } from "@/lib/crawl/http";
 import { PARSERS } from "@/lib/crawl/parsers";
 import { processImages } from "@/lib/crawl/images";
 import { contentToArticleBody } from "@/lib/ai/batch-generate";
 import type {
   CrawlOptions,
-  CrawlRunResult,
   CrawlSiteResult,
   CrawlerDependencies,
   ParsedArticle,
@@ -15,41 +13,23 @@ import type {
 
 const DEFAULT_LIMIT_PER_SITE = 5;
 const DEFAULT_DELAY_MS = 900;
-const DEFAULT_SITE_CONCURRENCY = 5;
 
-function pickSites(siteIds?: string[]): SiteConfig[] {
-  if (!siteIds || siteIds.length === 0) {
-    return SITES;
-  }
-
-  return siteIds.map((siteId) => {
-    const site = SITES_BY_ID.get(siteId);
-    if (!site) {
-      throw new Error(`Unknown site id: ${siteId}`);
-    }
-    return site;
-  });
-}
-
-async function insertArticle(
-  deps: CrawlerDependencies,
-  article: ParsedArticle,
-): Promise<"inserted" | "duplicate"> {
-  const existingResponse = await deps.supabase
+async function isDuplicate(deps: CrawlerDependencies, originId: string): Promise<boolean> {
+  const existingResponse = await deps.db
     .from("press_releases")
     .select("id")
-    .eq("origin_id", article.originId)
+    .eq("origin_id", originId)
     .maybeSingle();
 
   if (existingResponse.error) {
     throw new Error(existingResponse.error.message);
   }
 
-  if (existingResponse.data?.id) {
-    return "duplicate";
-  }
+  return Boolean(existingResponse.data?.id);
+}
 
-  const insertResponse = await deps.supabase
+async function insertArticle(deps: CrawlerDependencies, article: ParsedArticle): Promise<void> {
+  const insertResponse = await deps.db
     .from("press_releases")
     .insert({
       origin_id: article.originId,
@@ -77,7 +57,7 @@ async function insertArticle(
       console.warn(`[insertArticle] Empty body after processing for ${article.originId}`);
     }
 
-    const articleInsert = await deps.supabase.from("articles").insert({
+    const articleInsert = await deps.db.from("articles").insert({
       press_release_id: pressReleaseId,
       title: article.title,
       body,
@@ -93,7 +73,7 @@ async function insertArticle(
     }
   } catch (error) {
     try {
-      const cleanupResponse = await deps.supabase.from("press_releases").delete().eq("id", pressReleaseId);
+      const cleanupResponse = await deps.db.from("press_releases").delete().eq("id", pressReleaseId);
       if (cleanupResponse.error) {
         throw new Error(cleanupResponse.error.message);
       }
@@ -104,7 +84,6 @@ async function insertArticle(
     throw error;
   }
 
-  return "inserted";
 }
 
 async function writeCrawlLog(
@@ -113,7 +92,7 @@ async function writeCrawlLog(
   result: CrawlSiteResult,
   startedAt: string,
 ): Promise<void> {
-  const { error } = await deps.supabase.from("crawl_logs").insert({
+  const { error } = await deps.db.from("crawl_logs").insert({
     site_name: site.name,
     site_url: site.listUrl,
     status: result.status,
@@ -129,7 +108,7 @@ async function writeCrawlLog(
   }
 }
 
-async function crawlSite(
+export async function crawlSite(
   site: SiteConfig,
   deps: CrawlerDependencies,
   options: Required<Omit<CrawlOptions, "siteIds" | "dateRange" | "httpTimeoutMs" | "httpAttempts" | "signal">> & { dateRange?: CrawlOptions["dateRange"]; signal?: AbortSignal },
@@ -215,6 +194,7 @@ async function crawlSite(
 
     for (const article of articles) {
       try {
+        if (await isDuplicate(deps, article.originId)) continue;
         if (article.imageUrls.length > 0) {
           try {
             article.imageUrls = await processImages({
@@ -222,7 +202,8 @@ async function crawlSite(
               originId: article.originId,
               articleDate: article.date,
               fetchBinary: deps.fetchBinary,
-              supabase: deps.supabase,
+              media: deps.media,
+              images: deps.images,
               signal: options.signal,
             });
           } catch (imgError) {
@@ -230,10 +211,8 @@ async function crawlSite(
             article.imageUrls = [];
           }
         }
-        const insertState = await insertArticle(deps, article);
-        if (insertState === "inserted") {
-          inserted += 1;
-        }
+        await insertArticle(deps, article);
+        inserted += 1;
       } catch (error) {
         failed += 1;
         console.error(`[${site.id}] Failed to save article ${article.originId}:`, error);
@@ -275,66 +254,32 @@ async function crawlSite(
   }
 }
 
-export async function runCrawler(
-  options: CrawlOptions,
-  dependencies: Partial<CrawlerDependencies>,
-  onSiteComplete?: (result: CrawlSiteResult) => void,
-): Promise<CrawlRunResult> {
-  if (!dependencies.supabase) {
-    throw new Error("Supabase client is required for crawling");
-  }
+export type CrawlJobDeps = {
+  db: CrawlerDependencies["db"];
+  media: CrawlerDependencies["media"];
+  images?: CrawlerDependencies["images"];
+  signal?: AbortSignal;
+};
 
-  const http = createHttpClient({
-    timeoutMs: options.httpTimeoutMs,
-    attempts: options.httpAttempts,
-    signal: options.signal,
-  });
-  const deps: CrawlerDependencies = {
-    supabase: dependencies.supabase,
-    fetchHtml: dependencies.fetchHtml ?? http.fetchHtml,
-    fetchBinary: dependencies.fetchBinary ?? http.fetchBinary,
-  };
+/** 사이트 하나를 수집한다. 큐 메시지 한 건이 이 함수 한 번 호출에 대응한다. */
+export async function runCrawlJob(
+  job: { siteId: string; maxPages?: number; limitPerSite?: number; dateRange?: { from: string; to: string } },
+  deps: CrawlJobDeps,
+): Promise<CrawlSiteResult> {
+  const site = SITES_BY_ID.get(job.siteId);
+  if (!site) throw new Error(`Unknown site id: ${job.siteId}`);
 
-  const normalizedOptions: Required<Omit<CrawlOptions, "siteIds" | "dateRange" | "httpTimeoutMs" | "httpAttempts" | "signal">> & { dateRange?: CrawlOptions["dateRange"]; signal?: AbortSignal } = {
-    limitPerSite: options.limitPerSite ?? DEFAULT_LIMIT_PER_SITE,
-    delayMs: options.delayMs ?? DEFAULT_DELAY_MS,
-    siteConcurrency: options.siteConcurrency ?? DEFAULT_SITE_CONCURRENCY,
-    maxPages: options.maxPages ?? 1,
-    dateRange: options.dateRange,
-    signal: options.signal,
-  };
-
-  const sites = pickSites(options.siteIds);
-  const limit = pLimit(normalizedOptions.siteConcurrency);
-
-  const results = (await Promise.allSettled(
-    sites.map((site) => limit(() => crawlSite(site, deps, normalizedOptions, onSiteComplete))),
-  )).map((result, index) => {
-    if (result.status === "fulfilled") {
-      return result.value;
-    }
-
-    const site = sites[index];
-    return {
-      siteId: site.id,
-      siteName: site.name,
-      found: 0,
-      inserted: 0,
-      failed: 1,
-      status: "failed" as const,
-      errorMessage: result.reason instanceof Error ? result.reason.message : "Unknown error",
-    };
-  });
-
-  const totalFound = results.reduce((sum, site) => sum + site.found, 0);
-  const totalInserted = results.reduce((sum, site) => sum + site.inserted, 0);
-  const totalFailed = results.reduce((sum, site) => sum + site.failed, 0);
-
-  return {
-    totalSites: results.length,
-    totalFound,
-    totalInserted,
-    totalFailed,
-    results,
-  };
+  const http = createHttpClient({ signal: deps.signal });
+  return crawlSite(
+    site,
+    { db: deps.db, media: deps.media, images: deps.images, fetchHtml: http.fetchHtml, fetchBinary: http.fetchBinary },
+    {
+      limitPerSite: job.limitPerSite ?? DEFAULT_LIMIT_PER_SITE,
+      delayMs: DEFAULT_DELAY_MS,
+      siteConcurrency: 1,
+      maxPages: job.maxPages ?? 1,
+      dateRange: job.dateRange,
+      signal: deps.signal,
+    },
+  );
 }

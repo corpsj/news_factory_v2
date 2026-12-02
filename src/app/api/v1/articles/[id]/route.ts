@@ -1,20 +1,10 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { getDb } from "@/lib/db";
+import { getEnv } from "@/lib/cf/bindings";
+import { absolutizeMedia } from "@/lib/crawl/images";
 import { authenticateRequest, isAuthError } from "@/lib/api/auth";
 import { checkRateLimit, getRateLimitHeaders } from "@/lib/api/rate-limit";
 import { withCors, corsPreflightResponse } from "@/lib/api/cors";
-
-function requiredEnv(name: string) {
-  const value = process.env[name];
-  if (!value) throw new Error(`Missing required environment variable: ${name}`);
-  return value;
-}
-
-function getSupabaseAdmin() {
-  return createClient(requiredEnv("SUPABASE_URL"), requiredEnv("SUPABASE_SERVICE_KEY"), {
-    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-  });
-}
 
 export async function OPTIONS() {
   return corsPreflightResponse();
@@ -36,7 +26,7 @@ export async function GET(
     return withCors(NextResponse.json({ error: "Missing article id" }, { status: 400 }));
   }
 
-  const supabase = getSupabaseAdmin();
+  const supabase = await getDb();
 
   const { data, error } = await supabase
     .from("articles")
@@ -48,6 +38,7 @@ export async function GET(
     return withCors(NextResponse.json({ error: "Article not found" }, { status: 404 }));
   }
 
+  const mediaBase = (await getEnv()).PUBLIC_BASE_URL || new URL(request.url).origin;
   const article = {
     id: data.id,
     title: data.title,
@@ -56,7 +47,7 @@ export async function GET(
     category: data.category,
     source: data.source,
     source_url: data.source_url,
-    images: data.images,
+    images: absolutizeMedia(data.images, mediaBase),
     published_at: data.created_at,
     processed_at: data.created_at,
   };

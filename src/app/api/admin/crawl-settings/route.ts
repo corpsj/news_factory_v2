@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { getDb } from "@/lib/db";
 
 type CrawlSettings = {
   enabled_site_ids: string[];
@@ -7,19 +7,8 @@ type CrawlSettings = {
   updated_at: string;
 };
 
-function getSupabase() {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_KEY;
-  if (!url || !key) {
-    return null;
-  }
-  return createClient(url, key, {
-    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-  });
-}
-
 export async function GET() {
-  const supabase = getSupabase();
+  const supabase = await getDb();
   if (!supabase) {
     return NextResponse.json({ error: "Database not configured" }, { status: 500 });
   }
@@ -38,7 +27,7 @@ export async function GET() {
 }
 
 export async function PUT(request: Request) {
-  const supabase = getSupabase();
+  const supabase = await getDb();
   if (!supabase) {
     return NextResponse.json({ error: "Database not configured" }, { status: 500 });
   }
