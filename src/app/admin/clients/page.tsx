@@ -36,9 +36,9 @@ function relativeTime(value: string) {
 }
 
 async function getClients() {
-  const supabase = await getDb();
+  const db = await getDb();
 
-  const { data } = await supabase
+  const { data } = await db
     .from("clients")
     .select(
       "id,name,description,is_active,api_key_prefix,api_key_last4,last_used_at,request_count,created_at",

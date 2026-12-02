@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createDb, type Db } from "@/lib/db";
+import { hashApiKey } from "@/lib/api/keys";
 import { authenticateRequest, isAuthError } from "@/lib/api/auth";
 import { hasCronBearer, signSession, verifySession } from "@/lib/auth/site-session";
 import { makeD1 } from "./helpers";
@@ -57,6 +58,11 @@ describe("클라이언트 API 키 인증(bcrypt 해시 유지)", () => {
     expect((await call() as Response).status).toBe(401);
     await db.from("clients").update({ is_active: false }).eq("name", "KJ_News");
     expect((await call(key) as Response).status).toBe(401);
+  });
+  it("새 방식(sha256) 해시 키도 통과하고 틀린 키는 거부한다", async () => {
+    await db.from("clients").update({ api_key_hash: await hashApiKey(key) }).eq("name", "KJ_News");
+    expect(isAuthError(await call(key))).toBe(false);
+    expect(((await call("nf_live_" + "c".repeat(64))) as Response).status).toBe(401);
   });
   it("prefix가 없는 이전 방식 키도 검증한다", async () => {
     await db.from("clients").update({ api_key_prefix: null }).eq("name", "KJ_News");

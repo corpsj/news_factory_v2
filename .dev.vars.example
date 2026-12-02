@@ -4,8 +4,12 @@
 SITE_PASSWORD=change-me
 AUTH_SECRET=change-me-to-a-long-random-string
 
-# /api/cron/crawl 과 /api/admin/* 를 Bearer 토큰으로 호출할 때 쓰는 시크릿(자동화·운영용).
+# Actions·스크립트가 /api/admin/* 를 Bearer 토큰으로 호출할 때 쓰는 시크릿.
 CRON_SECRET=change-me
 
 # (선택) API 응답의 이미지 주소에 쓸 공개 주소. 비우면 요청 주소(origin)를 쓴다.
 PUBLIC_BASE_URL=http://localhost:8787
+
+# (선택) 관리자 화면의 수집 버튼이 GitHub 워크플로를 실행할 때 쓰는 토큰과 저장소.
+GITHUB_TOKEN=
+GITHUB_REPO=kjtimes7037-dev/news_factory_v2

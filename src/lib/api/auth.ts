@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb, type Db } from "@/lib/db";
-import bcrypt from "bcryptjs";
+import { verifyApiKey } from "@/lib/api/keys";
 
 export interface AuthenticatedClient {
   id: string;
@@ -73,7 +73,7 @@ export async function authenticateRequest(
   }
 
   if (prefixedClient) {
-    const match = await bcrypt.compare(apiKey, prefixedClient.api_key_hash);
+    const match = await verifyApiKey(apiKey, prefixedClient.api_key_hash);
     if (match) {
       await trackUsage(prefixedClient.id, toRequestCount(prefixedClient.request_count));
       return {
@@ -109,7 +109,7 @@ export async function authenticateRequest(
   }
 
   for (const row of clients) {
-    const match = await bcrypt.compare(apiKey, row.api_key_hash);
+    const match = await verifyApiKey(apiKey, row.api_key_hash);
     if (match) {
       await trackUsage(row.id, toRequestCount(row.request_count));
       return {

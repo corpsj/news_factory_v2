@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { generateApiKey } from "@/lib/api/keys";
-import bcrypt from "bcryptjs";
+import { generateApiKey, hashApiKey } from "@/lib/api/keys";
 
 export async function GET(request: Request) {
   try {
@@ -37,7 +36,7 @@ export async function POST(request: Request) {
     }
 
     const apiKey = generateApiKey();
-    const apiKeyHash = await bcrypt.hash(apiKey, 12);
+    const apiKeyHash = await hashApiKey(apiKey);
     const apiKeyPrefix = apiKey.slice(0, 12);
     const apiKeyLast4 = apiKey.slice(-4);
 

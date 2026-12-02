@@ -12,7 +12,6 @@ vi.mock("@/lib/crawl/parsers", () => ({
 import { crawlSite } from "@/lib/crawl/crawler";
 import { SITES } from "@/config/sites";
 import { absolutizeMedia, processImages } from "@/lib/crawl/images";
-import { enqueueCrawl, kstHour, runScheduled } from "@/lib/pipeline/jobs";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0, 0, 0, 0, 0]);
 
@@ -172,47 +171,5 @@ describe("이미지 처리", () => {
       "https://nf.example.com/media/a.webp",
       "https://x/y.png",
     ]);
-  });
-});
-
-describe("큐·예약 실행", () => {
-  const queue = () => {
-    const sent: { siteId: string; maxPages?: number }[] = [];
-    return {
-      sent,
-      env: { CRAWL_QUEUE: { send: async () => {}, sendBatch: async (m: { body: { siteId: string } }[]) => void sent.push(...m.map((x) => x.body)) } },
-    };
-  };
-
-  it("사이트마다 메시지 한 건을 보내고, 모르는 사이트는 거부한다", async () => {
-    const q = queue();
-    const r = await enqueueCrawl(q.env, { siteIds: ["namgu", "donggu"], maxPages: 3 });
-    expect(r.queued).toBe(2);
-    expect(q.sent).toEqual([
-      expect.objectContaining({ siteId: "namgu", maxPages: 3 }),
-      expect.objectContaining({ siteId: "donggu", maxPages: 3 }),
-    ]);
-    await expect(enqueueCrawl(q.env, { siteIds: ["nowhere"] })).rejects.toThrow(/Unknown site IDs/);
-    expect(q.sent).toHaveLength(2);
-  });
-
-  it("전체 사이트 수는 설정 시드(27개)와 같다", async () => {
-    const q = queue();
-    expect((await enqueueCrawl(q.env)).queued).toBe(SITES.length);
-  });
-
-  it("예약 시각(KST)이 아니면 건너뛰고, 맞으면 활성 사이트만 큐에 넣는다", async () => {
-    const d1 = await makeD1();
-    const q = queue();
-    const env = { ...q.env, DB: d1 } as never;
-    await createDb(d1).from("crawl_settings").update({ enabled_site_ids: ["namgu"] }).eq("id", 1);
-
-    // UTC 21:00 = KST 06:00 → 실행, UTC 22:00 = KST 07:00 → 건너뜀
-    expect(kstHour(new Date("2026-12-01T21:00:00Z"))).toBe(6);
-    const run = await runScheduled(env, new Date("2026-12-01T21:00:00Z"));
-    expect(run).toMatchObject({ skipped: false, queued: 1, siteIds: ["namgu"] });
-    const skip = await runScheduled(env, new Date("2026-12-01T22:00:00Z"));
-    expect(skip.skipped).toBe(true);
-    expect(q.sent).toHaveLength(1);
   });
 });

@@ -15,13 +15,13 @@ function formatRelativeTime(date: Date): string {
 }
 
 async function getDashboardStats() {
-  const supabase = await getDb();
+  const db = await getDb();
 
   const [prCount, artCount, clientCount, lastCrawl] = await Promise.all([
-    supabase.from("press_releases").select("status", { count: "exact", head: true }),
-    supabase.from("articles").select("id", { count: "exact", head: true }),
-    supabase.from("clients").select("is_active", { count: "exact", head: true }),
-    supabase
+    db.from("press_releases").select("status", { count: "exact", head: true }),
+    db.from("articles").select("id", { count: "exact", head: true }),
+    db.from("clients").select("is_active", { count: "exact", head: true }),
+    db
       .from("crawl_logs")
       .select("started_at")
       .order("started_at", { ascending: false })

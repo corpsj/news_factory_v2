@@ -6,7 +6,6 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const since = searchParams.get("since");
-  const expected = Number(searchParams.get("expected") ?? 0);
 
   if (!since) {
     return NextResponse.json({ error: "since parameter required" }, { status: 400 });
@@ -23,15 +22,20 @@ export async function GET(request: Request) {
 
     if (error) throw new Error(error.message);
 
-    const siteMap = new Map<string, { site_name: string }>();
-    for (const log of (logs ?? []) as { site_name: string }[]) {
+    const siteLogsRaw = ((logs ?? []) as { site_name: string }[]).filter((l) => !l.site_name.startsWith("pipeline:"));
+    const siteMap = new Map<string, (typeof siteLogsRaw)[number]>();
+    for (const log of siteLogsRaw) {
       siteMap.set(log.site_name, log);
     }
     const siteResults = Array.from(siteMap.values());
-    // 사이트마다 작업이 끝나면 crawl_logs에 한 줄이 남는다. 요청한 사이트가 모두 기록되면 완료다.
-    const isComplete = expected > 0 && siteResults.length >= expected;
+    const stageResults = ((logs ?? []) as { site_name: string }[]).filter((l) => l.site_name.startsWith("pipeline:"));
 
-    return NextResponse.json({ siteResults, stageResults: [], isComplete });
+    const hasPublish = stageResults.some((l) => l.site_name === "pipeline:publish");
+    const hasCrawl = stageResults.some((l) => l.site_name === "pipeline:crawl");
+
+    const isComplete = hasPublish || (hasCrawl && stageResults.length >= 2);
+
+    return NextResponse.json({ siteResults, stageResults, isComplete });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";
     return NextResponse.json({ error: message }, { status: 500 });

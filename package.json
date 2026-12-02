@@ -13,7 +13,8 @@
     "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
     "cf-build": "opennextjs-cloudflare build",
     "verify:sites": "tsx scripts/verify-sites.ts",
-    "verify:parsers": "tsx scripts/verify-parsers.ts"
+    "verify:parsers": "tsx scripts/verify-parsers.ts",
+    "import:d1": "node scripts/import-d1.mjs export --remote"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
@@ -32,9 +33,11 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.1.6",
+    "sharp": "^0.35.6",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5",
+    "undici": "^8.14.0",
     "vitest": "^4.1.12",
     "wrangler": "^4.170.0"
   },

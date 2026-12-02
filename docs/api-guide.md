@@ -4,7 +4,7 @@
 
 **API 버전**: v1  
 **최종 수정**: 2026년 2월  
-**Base URL**: `https://news-factory.<계정>.workers.dev`
+**Base URL**: `https://news-factory.kjtimes7037.workers.dev`
 
 ---
 
@@ -74,7 +74,7 @@ API 키를 발급받았다면 아래 명령으로 연동을 확인할 수 있습
 
 ```bash
 curl -H "Authorization: Bearer {발급받은_API_키}" \
-  https://news-factory.<계정>.workers.dev/api/v1/articles?limit=1
+  https://news-factory.kjtimes7037.workers.dev/api/v1/articles?limit=1
 ```
 
 정상 응답 예시:
@@ -133,7 +133,7 @@ Authorization: Bearer nf_live_a1b2c3d4e5f6...
 
 ## 4. 엔드포인트 레퍼런스
 
-**Base URL**: `https://news-factory.<계정>.workers.dev`
+**Base URL**: `https://news-factory.kjtimes7037.workers.dev`
 
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
@@ -209,15 +209,15 @@ GET /api/v1/articles
 ```bash
 # 광주시청 경제 기사 최근 10건
 curl -H "Authorization: Bearer {API_KEY}" \
-  "https://news-factory.<계정>.workers.dev/api/v1/articles?region=광주시청&category=economy&limit=10"
+  "https://news-factory.kjtimes7037.workers.dev/api/v1/articles?region=광주시청&category=economy&limit=10"
 
 # 2026년 2월 전체 기사
 curl -H "Authorization: Bearer {API_KEY}" \
-  "https://news-factory.<계정>.workers.dev/api/v1/articles?from=2026-02-01&to=2026-02-28&status=all"
+  "https://news-factory.kjtimes7037.workers.dev/api/v1/articles?from=2026-02-01&to=2026-02-28&status=all"
 
 # 키워드 검색
 curl -H "Authorization: Bearer {API_KEY}" \
-  "https://news-factory.<계정>.workers.dev/api/v1/articles?keyword=청년+창업"
+  "https://news-factory.kjtimes7037.workers.dev/api/v1/articles?keyword=청년+창업"
 ```
 
 ---
@@ -552,15 +552,15 @@ X-RateLimit-Reset: 1740034860
 ```bash
 # 최신 기사 10건 조회
 curl -s -H "Authorization: Bearer nf_live_YOUR_API_KEY" \
-  "https://news-factory.<계정>.workers.dev/api/v1/articles?limit=10" | jq .
+  "https://news-factory.kjtimes7037.workers.dev/api/v1/articles?limit=10" | jq .
 
 # 특정 기사 상세
 curl -s -H "Authorization: Bearer nf_live_YOUR_API_KEY" \
-  "https://news-factory.<계정>.workers.dev/api/v1/articles/550e8400-e29b-41d4-a716-446655440000" | jq .
+  "https://news-factory.kjtimes7037.workers.dev/api/v1/articles/550e8400-e29b-41d4-a716-446655440000" | jq .
 
 # 지역 목록
 curl -s -H "Authorization: Bearer nf_live_YOUR_API_KEY" \
-  "https://news-factory.<계정>.workers.dev/api/v1/regions" | jq .
+  "https://news-factory.kjtimes7037.workers.dev/api/v1/regions" | jq .
 ```
 
 ---
@@ -573,7 +573,7 @@ curl -s -H "Authorization: Bearer nf_live_YOUR_API_KEY" \
 import requests
 import time
 
-BASE_URL = "https://news-factory.<계정>.workers.dev"
+BASE_URL = "https://news-factory.kjtimes7037.workers.dev"
 API_KEY = "nf_live_YOUR_API_KEY"  # 환경 변수 사용 권장
 
 HEADERS = {
@@ -667,7 +667,7 @@ if __name__ == "__main__":
 **필요 환경**: Node.js 18 이상 (내장 fetch 사용)
 
 ```javascript
-const BASE_URL = "https://news-factory.<계정>.workers.dev";
+const BASE_URL = "https://news-factory.kjtimes7037.workers.dev";
 const API_KEY = process.env.NEWS_FACTORY_API_KEY; // 환경 변수 사용
 
 const headers = {
@@ -764,7 +764,7 @@ main().catch(console.error);
 ```php
 <?php
 
-define('BASE_URL', 'https://news-factory.<계정>.workers.dev');
+define('BASE_URL', 'https://news-factory.kjtimes7037.workers.dev');
 define('API_KEY', getenv('NEWS_FACTORY_API_KEY')); // 환경 변수 사용
 
 function apiRequest(string $endpoint, array $params = []): array
@@ -861,7 +861,7 @@ import okhttp3.*;
 import com.google.gson.*;
 
 public class NewsFactoryClient {
-    private static final String BASE_URL = "https://news-factory.<계정>.workers.dev";
+    private static final String BASE_URL = "https://news-factory.kjtimes7037.workers.dev";
     private final OkHttpClient client = new OkHttpClient();
     private final Gson gson = new Gson();
     private final String apiKey;
@@ -996,7 +996,7 @@ import requests
 import sqlite3
 from datetime import datetime, timezone
 
-BASE_URL = "https://news-factory.<계정>.workers.dev"
+BASE_URL = "https://news-factory.kjtimes7037.workers.dev"
 API_KEY = "nf_live_YOUR_API_KEY"
 DB_PATH = "articles.db"
 

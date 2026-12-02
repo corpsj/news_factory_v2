@@ -49,29 +49,17 @@ export interface ImagesLike {
   };
 }
 
-export interface QueueLike<T = unknown> {
-  send(message: T, options?: { contentType?: string }): Promise<void>;
-  sendBatch(messages: { body: T }[]): Promise<void>;
-}
-
-export interface CrawlJob {
-  siteId: string;
-  maxPages?: number;
-  limitPerSite?: number;
-  dateRange?: { from: string; to: string };
-}
-
 /** wrangler.jsonc의 바인딩과 시크릿(.dev.vars) 이름. */
 export interface Env {
   DB: D1Like;
   MEDIA: R2Like;
-  IMAGES?: ImagesLike;
-  CRAWL_QUEUE: QueueLike<CrawlJob>;
   AUTH_SECRET?: string;
   SITE_PASSWORD?: string;
   CRON_SECRET?: string;
   PUBLIC_BASE_URL?: string;
-  ALLOW_INSECURE_TLS?: string;
+  /** 관리자 화면의 수동 수집 버튼이 GitHub Actions를 실행할 때 쓰는 토큰(actions:write)과 저장소. */
+  GITHUB_TOKEN?: string;
+  GITHUB_REPO?: string;
 }
 
 export async function getEnv(): Promise<Env> {

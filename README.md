@@ -12,8 +12,8 @@
 
 뉴스 팩토리는 다음과 같은 단계를 거쳐 일을 합니다.
 
-1. 자동 시작: 정해진 시간(아침, 점심, 저녁)이 되면 컴퓨터가 자동으로 수집 로봇을 깨웁니다.
-2. 정보 수집: 사이트마다 작업이 큐(Cloudflare Queues)에 쌓이고, 로봇이 광주와 전남의 27개 관공서 홈페이지를 방문해서 새로운 글이 있는지 확인하고 내용을 가져옵니다. 이 과정을 크롤링이라고 부릅니다.
+1. 자동 시작: 정해진 시간(아침, 점심, 저녁)이 되면 GitHub Actions가 수집 로봇을 깨웁니다.
+2. 정보 수집: 로봇이 광주와 전남의 27개 관공서 홈페이지를 방문해서 새로운 글이 있는지 확인하고 내용을 가져옵니다. 이 과정을 크롤링이라고 부릅니다.
 3. 저장: 가져온 원본 글들을 안전하게 데이터베이스 창고에 차곡차곡 쌓아둡니다.
 4. 기사 작성: 수집한 보도자료 본문을 정리해 기사로 저장합니다(현재는 AI 재작성 없이 본문을 그대로 정리하는 방식).
 5. 배달: 완성된 기사들은 필요한 사람들이 언제든지 가져갈 수 있도록 문을 열어둡니다. 이것을 API라고 합니다.
@@ -24,7 +24,8 @@
 
 * Next.js 16.1.6 (React 19): 웹사이트의 뼈대와 화면을 만드는 가장 현대적인 도구입니다.
 * TypeScript: 프로그램 코드를 짤 때 실수를 줄여주는 똑똑한 언어입니다.
-* Cloudflare(Workers, D1, R2, Queues, Images, Cron Triggers): 앱 실행, 데이터베이스, 이미지 저장, 사이트별 수집 작업 분배, 정기 실행을 모두 맡습니다. `@opennextjs/cloudflare`로 Next.js를 배포합니다.
+* Cloudflare(Workers, D1, R2): 앱 실행, 데이터베이스, 이미지 저장을 맡습니다(무료 플랜). `@opennextjs/cloudflare`로 Next.js를 배포합니다.
+* GitHub Actions: 하루 세 번 수집 파이프라인(`scripts/run-pipeline.ts`)을 실행합니다. 저장은 배포된 앱의 인증된 API를 거쳐 D1·R2에 들어갑니다.
 * Tailwind CSS v4: 웹사이트의 색깔이나 모양을 예쁘게 꾸며주는 도구입니다.
 * Cheerio: 홈페이지에 있는 글자들 중에서 필요한 내용만 쏙쏙 뽑아오는 분석 도구입니다.
 * p-limit: 너무 많은 정보를 한꺼번에 요청해서 상대방 웹사이트가 힘들어하지 않게 조절해주는 장치입니다.
@@ -61,50 +62,59 @@ Node.js 22 이상이 필요합니다.
 npm install
 cp .dev.vars.example .dev.vars          # 값을 채웁니다
 npx wrangler d1 migrations apply news-factory --local
-npm run preview                          # 빌드 후 로컬 workerd에서 실행 (D1·R2·Queue·Images 로컬 에뮬레이션)
+npm run preview                          # 빌드 후 로컬 workerd에서 실행 (D1·R2 로컬 에뮬레이션)
 ```
 
 주소: http://localhost:8787 (비밀번호 화면 → 관리자 화면 `/admin`)
 
+로컬 앱에 수집을 돌려 보려면(다른 터미널):
+```bash
+NF_URL=http://localhost:8787 CRON_SECRET=<.dev.vars의 값> ALLOW_INSECURE_TLS=1 npx tsx scripts/run-pipeline.ts --sites damyang --max-pages 1 --limit 3
+```
+
 검증: `npm run typecheck`, `npm run lint`, `npm test` (D1 호환 계층은 node:sqlite로 실제 스키마에 대해 시험합니다).
 사이트 파서 점검: `npm run verify:sites`, `npm run verify:parsers`.
 
-## Cloudflare 배포
+## 구조와 배포 (Cloudflare 무료 플랜)
 
-구성: Worker 하나가 웹(Next.js)·Cron Trigger·Queue 소비자를 모두 맡습니다. (`wrangler.jsonc`, `cloudflare/worker.ts`)
-
-| 바인딩 | 용도 |
+| 구성 | 역할 |
 | --- | --- |
+| Worker (`wrangler.jsonc`) | 관리자 화면, `/api/v1/*`(클라이언트용 API), `/media/*`(이미지), `/api/admin/*` |
 | `DB` (D1 `news-factory`) | 보도자료·기사·클라이언트·수집 로그·수집 설정 (`migrations/`) |
 | `MEDIA` (R2 `news-factory-media`) | 수집한 보도 이미지. `/media/<경로>` 로 서빙, API 응답에서는 절대 주소로 바뀝니다 |
-| `IMAGES` | 이미지를 1920px 이내 WebP로 변환 (실패하면 원본 저장) |
-| `CRAWL_QUEUE` (Queue `news-factory-crawl`) | 사이트당 메시지 1건 = 수집 작업 1건 |
 | `NEXT_INC_CACHE_R2_BUCKET` | OpenNext 증분 캐시 |
+| GitHub Actions `cron-pipeline.yml` | 매일 KST 06·12·18시(UTC 21·3·9시) 수집 + 수동 실행(사이트·페이지·기간 입력). `scripts/run-pipeline.ts`가 크롤링·이미지 변환(sharp)을 하고, 결과를 앱의 `/api/admin/db`·`/api/admin/media/*`(Bearer `CRON_SECRET`)로 저장 |
+| GitHub Actions `keepalive.yml` | 저장소가 60일 동안 조용해도 예약 실행이 꺼지지 않게 유지 |
 
-수집 흐름: Cron Trigger가 **매시 정각** 실행 → 설정(`crawl_settings.schedule_hours`, KST, 기본 6·12·18시)에 맞는 시각이면 활성 사이트마다 큐에 작업을 넣음 → 소비자가 사이트 하나씩 수집·이미지 저장·기사 생성 후 `crawl_logs`에 기록.
-수동 수집은 관리자 화면 `수집` 메뉴(사이트·기간 선택) 또는 `POST /api/admin/trigger-crawl`(siteIds, maxPages, limitPerSite, dateRange), 자동화는 `GET /api/cron/crawl` + `Authorization: Bearer $CRON_SECRET`.
-
-**Workers Paid($5/월) 필요**: 수집·파싱이 요청당 CPU 10ms(무료 한도)를 넘고, 큐 소비자의 CPU 한도를 늘려 쓰기 때문입니다.
+웹앱과 수집기는 같은 질의 계층(`src/lib/db`)을 쓰므로 Actions에는 Cloudflare API 토큰이 필요 없고, 시크릿은 `NF_URL`·`CRON_SECRET` 두 개뿐입니다.
+관리자 화면의 `수집` 버튼은 GitHub 워크플로를 실행시킵니다(Worker 시크릿 `GITHUB_TOKEN`, 선택 `GITHUB_REPO`).
 
 최초 1회:
 ```bash
 npx wrangler d1 create news-factory            # 출력된 database_id를 wrangler.jsonc에 입력
 npx wrangler r2 bucket create news-factory-media
 npx wrangler r2 bucket create news-factory-opennext-cache
-npx wrangler queues create news-factory-crawl
 npx wrangler d1 migrations apply news-factory --remote
-npm run deploy                                  # 첫 배포 후에 시크릿을 등록할 수 있습니다
-for k in SITE_PASSWORD AUTH_SECRET CRON_SECRET; do npx wrangler secret put $k; done
+npm run deploy
+for k in SITE_PASSWORD AUTH_SECRET CRON_SECRET PUBLIC_BASE_URL; do npx wrangler secret put $k; done   # AUTH_SECRET·CRON_SECRET은 openssl rand -hex 32
 ```
-`AUTH_SECRET`은 `openssl rand -hex 32` 같은 임의 문자열입니다. 배포는 이후 `npm run deploy` 입니다.
+GitHub 저장소 시크릿(같은 `CRON_SECRET` 값을 씁니다):
+```bash
+gh secret set NF_URL --repo kjtimes7037-dev/news_factory_v2 --body "https://news-factory.<계정>.workers.dev"
+gh secret set CRON_SECRET --repo kjtimes7037-dev/news_factory_v2
+npx wrangler secret put GITHUB_TOKEN   # (선택) Actions: Read and write 권한의 fine-grained 토큰, 관리자 화면 수집 버튼용
+```
 
 기존 Supabase 데이터 이전(1회):
 ```bash
 export SUPABASE_URL=... SUPABASE_SERVICE_KEY=...
 node scripts/migrate-from-supabase.mjs db    ./export     # data.sql 생성 (Supabase는 읽기만)
 node scripts/migrate-from-supabase.mjs media ./export     # 이미지 내려받기
-npx wrangler d1 execute news-factory --remote --file export/data.sql
 node scripts/upload-media.mjs ./export --remote           # R2 업로드
+npm run import:d1                                         # D1 가져오기: 하루 쓰기 한도(10만 행) 때문에 며칠에 걸쳐 이어서 실행
 ```
+`import:d1`은 최신 글부터 넣고 진행 상태를 `export/import-state.json`에 저장합니다. 하루 예산(기본 85,000행)이 차면 멈추니, 다음 날 같은 명령을 다시 실행하면 됩니다.
 
-알려진 제약: Workers는 인증서가 잘못된 사이트에 접속할 수 없습니다(예전 `ALLOW_INSECURE_TLS` 없음). 해당 사이트는 `crawl_logs`에 실패로 남습니다.
+알려진 제약
+* API 키: 새로 발급하는 키는 SHA-256 해시로 저장합니다. Supabase 시절의 bcrypt 키는 무료 플랜의 CPU 한도(10ms) 안에 검증할 수 없으므로 관리자 화면에서 키를 다시 발급해야 합니다(Workers Paid로 올리면 그대로 동작).
+* 수집은 Actions(Node)에서 돌기 때문에 인증서가 잘못된 사이트도 `ALLOW_INSECURE_TLS=1`로 접속합니다. 남구청(`nam-gu`)은 사이트 자체가 404를 돌려주는 상태입니다.

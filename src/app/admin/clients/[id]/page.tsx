@@ -49,9 +49,9 @@ function formatActivePeriod(createdAt: string): string {
 }
 
 async function getClient(id: string): Promise<ClientDetail> {
-  const supabase = await getDb();
+  const db = await getDb();
 
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from("clients")
     .select(
       "id,name,description,is_active,api_key_prefix,api_key_last4,webhook_url,last_used_at,request_count,created_at,updated_at",

@@ -1,0 +1,65 @@
+name: Pipeline Cron
+
+on:
+  schedule:
+    # KST 06:00 = UTC 21:00 (전날)
+    - cron: "0 21 * * *"
+    # KST 12:00 = UTC 03:00
+    - cron: "0 3 * * *"
+    # KST 18:00 = UTC 09:00
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+    inputs:
+      siteIds:
+        description: "Comma-separated site IDs (empty = all)"
+        required: false
+        default: ""
+      maxPages:
+        description: "Max pages per site"
+        required: false
+        default: "5"
+      limitPerSite:
+        description: "Max articles per site"
+        required: false
+        default: "5"
+      dateFrom:
+        description: "Date range start (YYYY-MM-DD)"
+        required: false
+        default: ""
+      dateTo:
+        description: "Date range end (YYYY-MM-DD)"
+        required: false
+        default: ""
+
+jobs:
+  run-pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # 배포된 앱 주소와 관리 시크릿. 앱의 /api/admin/db·/api/admin/media 를 거쳐 D1·R2에 저장한다.
+      NF_URL: ${{ secrets.NF_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      ALLOW_INSECURE_TLS: "1"
+      IN_SITES: ${{ inputs.siteIds }}
+      IN_MAX_PAGES: ${{ inputs.maxPages }}
+      IN_LIMIT: ${{ inputs.limitPerSite }}
+      IN_FROM: ${{ inputs.dateFrom }}
+      IN_TO: ${{ inputs.dateTo }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Run pipeline
+        run: |
+          ARGS=()
+          [ -n "$IN_SITES" ] && ARGS+=(--sites "$IN_SITES")
+          [ -n "$IN_MAX_PAGES" ] && ARGS+=(--max-pages "$IN_MAX_PAGES")
+          [ -n "$IN_LIMIT" ] && ARGS+=(--limit "$IN_LIMIT")
+          if [ -n "$IN_FROM" ] && [ -n "$IN_TO" ]; then ARGS+=(--date-from "$IN_FROM" --date-to "$IN_TO"); fi
+          npx tsx scripts/run-pipeline.ts "${ARGS[@]}"

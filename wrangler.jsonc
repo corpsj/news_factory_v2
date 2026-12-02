@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "main": "cloudflare/worker.ts",
+  "main": ".open-next/worker.js",
   "name": "news-factory",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
@@ -18,21 +18,5 @@
       "migrations_dir": "migrations"
     }
   ],
-  "images": { "binding": "IMAGES" },
-  "queues": {
-    "producers": [{ "binding": "CRAWL_QUEUE", "queue": "news-factory-crawl" }],
-    "consumers": [
-      {
-        "queue": "news-factory-crawl",
-        "max_batch_size": 1,
-        "max_batch_timeout": 1,
-        "max_retries": 1,
-        "max_concurrency": 5
-      }
-    ]
-  },
-  // 매시 정각에 실행하고, 설정(crawl_settings.schedule_hours, KST)에 맞는 시각에만 수집을 시작한다.
-  "triggers": { "crons": ["0 * * * *"] },
-  "limits": { "cpu_ms": 300000 },
   "observability": { "enabled": true }
 }

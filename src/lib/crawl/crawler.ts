@@ -1,10 +1,12 @@
-import { SITES_BY_ID } from "@/config/sites";
+import pLimit from "p-limit";
+import { SITES, SITES_BY_ID } from "@/config/sites";
 import { createHttpClient } from "@/lib/crawl/http";
 import { PARSERS } from "@/lib/crawl/parsers";
 import { processImages } from "@/lib/crawl/images";
 import { contentToArticleBody } from "@/lib/ai/batch-generate";
 import type {
   CrawlOptions,
+  CrawlRunResult,
   CrawlSiteResult,
   CrawlerDependencies,
   ParsedArticle,
@@ -266,32 +268,67 @@ export async function crawlSite(
   }
 }
 
-export type CrawlJobDeps = {
+export type CrawlRunDeps = {
   db: CrawlerDependencies["db"];
   media: CrawlerDependencies["media"];
   images?: CrawlerDependencies["images"];
-  signal?: AbortSignal;
 };
 
-/** 사이트 하나를 수집한다. 큐 메시지 한 건이 이 함수 한 번 호출에 대응한다. */
-export async function runCrawlJob(
-  job: { siteId: string; maxPages?: number; limitPerSite?: number; dateRange?: { from: string; to: string } },
-  deps: CrawlJobDeps,
-): Promise<CrawlSiteResult> {
-  const site = SITES_BY_ID.get(job.siteId);
-  if (!site) throw new Error(`Unknown site id: ${job.siteId}`);
+/** 여러 사이트를 동시성 제한을 두고 수집한다(GitHub Actions·로컬 스크립트용). */
+export async function runCrawler(
+  options: CrawlOptions,
+  deps: CrawlRunDeps,
+  onSiteComplete?: (result: CrawlSiteResult) => void,
+): Promise<CrawlRunResult> {
+  const http = createHttpClient({
+    timeoutMs: options.httpTimeoutMs,
+    attempts: options.httpAttempts,
+    signal: options.signal,
+  });
+  const crawlerDeps: CrawlerDependencies = {
+    ...deps,
+    fetchHtml: http.fetchHtml,
+    fetchBinary: http.fetchBinary,
+  };
+  const normalized = {
+    limitPerSite: options.limitPerSite ?? DEFAULT_LIMIT_PER_SITE,
+    delayMs: options.delayMs ?? DEFAULT_DELAY_MS,
+    siteConcurrency: options.siteConcurrency ?? 5,
+    maxPages: options.maxPages ?? 1,
+    dateRange: options.dateRange,
+    signal: options.signal,
+  };
 
-  const http = createHttpClient({ signal: deps.signal });
-  return crawlSite(
-    site,
-    { db: deps.db, media: deps.media, images: deps.images, fetchHtml: http.fetchHtml, fetchBinary: http.fetchBinary },
-    {
-      limitPerSite: job.limitPerSite ?? DEFAULT_LIMIT_PER_SITE,
-      delayMs: DEFAULT_DELAY_MS,
-      siteConcurrency: 1,
-      maxPages: job.maxPages ?? 1,
-      dateRange: job.dateRange,
-      signal: deps.signal,
-    },
-  );
+  const ids = options.siteIds?.length ? options.siteIds : SITES.map((s) => s.id);
+  const sites = ids.map((id) => {
+    const site = SITES_BY_ID.get(id);
+    if (!site) throw new Error(`Unknown site id: ${id}`);
+    return site;
+  });
+  const limit = pLimit(normalized.siteConcurrency);
+
+  const results = (
+    await Promise.allSettled(
+      sites.map((site) => limit(() => crawlSite(site, crawlerDeps, normalized, onSiteComplete))),
+    )
+  ).map((result, index): CrawlSiteResult => {
+    if (result.status === "fulfilled") return result.value;
+    return {
+      siteId: sites[index].id,
+      siteName: sites[index].name,
+      found: 0,
+      inserted: 0,
+      failed: 1,
+      status: "failed",
+      errorMessage: result.reason instanceof Error ? result.reason.message : "Unknown error",
+    };
+  });
+
+  return {
+    totalSites: results.length,
+    totalFound: results.reduce((n, r) => n + r.found, 0),
+    totalInserted: results.reduce((n, r) => n + r.inserted, 0),
+    totalFailed: results.reduce((n, r) => n + r.failed, 0),
+    results,
+  };
 }

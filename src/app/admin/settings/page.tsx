@@ -10,9 +10,9 @@ type CrawlSettings = {
 };
 
 async function getCrawlSettings(): Promise<CrawlSettings | null> {
-  const supabase = await getDb();
+  const db = await getDb();
 
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from("crawl_settings")
     .select("enabled_site_ids,schedule_hours,updated_at")
     .eq("id", 1)
