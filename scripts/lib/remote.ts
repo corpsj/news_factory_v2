@@ -10,7 +10,7 @@ export function createRemote(baseUrl: string, secret: string): { db: Db; media: 
   const base = baseUrl.replace(/\/$/, "");
   const headers = { Authorization: `Bearer ${secret}` };
 
-  async function call(path: string, init: RequestInit, attempts = 3): Promise<Response> {
+  async function call(path: string, init: RequestInit, attempts = 6): Promise<Response> {
     let last: unknown;
     for (let i = 0; i < attempts; i++) {
       try {
@@ -20,21 +20,29 @@ export function createRemote(baseUrl: string, secret: string): { db: Db; media: 
       } catch (e) {
         last = e;
       }
-      await new Promise((r) => setTimeout(r, 1000 * (i + 1)));
+      await new Promise((r) => setTimeout(r, 3000 * (i + 1))); // 데이터 가져오기 같은 긴 작업 중 D1이 잠시 잠겨도 견디도록 넉넉히 기다린다
     }
     throw last instanceof Error ? last : new Error(String(last));
   }
 
+  const TRANSIENT = /long-running import|database is locked|overloaded|try again/i;
+
   const execute = async (spec: QuerySpec): Promise<QueryResult> => {
-    const res = await call("/api/admin/db", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(spec),
-    });
-    if (!res.ok) {
-      return { data: null, error: { message: `원격 DB 호출 실패: HTTP ${res.status}` }, count: null };
+    let result: QueryResult = { data: null, error: { message: "원격 DB 호출 실패" }, count: null };
+    for (let i = 0; i < 6; i++) {
+      const res = await call("/api/admin/db", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(spec),
+      });
+      if (!res.ok) {
+        return { data: null, error: { message: `원격 DB 호출 실패: HTTP ${res.status}` }, count: null };
+      }
+      result = (await res.json()) as QueryResult;
+      if (!result.error || !TRANSIENT.test(result.error.message)) return result;
+      await new Promise((r) => setTimeout(r, 3000 * (i + 1)));
     }
-    return (await res.json()) as QueryResult;
+    return result;
   };
 
   const media: R2Like = {
