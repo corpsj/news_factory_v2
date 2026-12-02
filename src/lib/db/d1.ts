@@ -330,7 +330,7 @@ export async function executeD1(db: D1Like, spec: QuerySpec): Promise<QueryResul
       const cols = Object.keys(values).filter((c) => values[c] !== undefined).map(ident);
       if (cols.length === 0) return { data: spec.returning ? [] : null, error: null, count: null };
       const where = buildWhere(meta, spec.filters);
-      const sql = `UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(", ")}${where.sql} RETURNING *`;
+      const sql = `UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(", ")}${where.sql}${spec.returning ? " RETURNING *" : ""}`;
       const res = await db
         .prepare(sql)
         .bind(...cols.map((c) => encode(meta, c, values[c])), ...where.params)
@@ -343,7 +343,7 @@ export async function executeD1(db: D1Like, spec: QuerySpec): Promise<QueryResul
     if (spec.action === "delete") {
       const where = buildWhere(meta, spec.filters);
       const res = await db
-        .prepare(`DELETE FROM ${table}${where.sql} RETURNING *`)
+        .prepare(`DELETE FROM ${table}${where.sql}${spec.returning || spec.count ? " RETURNING " + (spec.returning ? "*" : meta.pk) : ""}`)
         .bind(...where.params)
         .all<Row>();
       const deleted = spec.count ? res.results.length : null;

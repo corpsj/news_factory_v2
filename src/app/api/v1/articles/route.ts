@@ -52,7 +52,7 @@ export async function GET(request: Request) {
   }
 
   if (keyword) {
-    const sanitized = keyword.replace(/[%_,.()"\\]/g, " ").trim();
+    const sanitized = keyword.replace(/[%_,.(){}"\\]/g, " ").trim();
     if (sanitized) {
       query = query.or(`title.ilike.%${sanitized}%,body.ilike.%${sanitized}%`);
     }

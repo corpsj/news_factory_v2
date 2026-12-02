@@ -58,7 +58,12 @@ export async function runScheduled(env: Env, now = new Date()) {
   }
 
   // 수집 단계에서 못 끝낸 보도자료가 있으면 기사로 발행한다(보통 0건).
-  const publish = await generateEmbeddedPressReleaseArticles({ limit: 100 }, db);
+  const publish = await generateEmbeddedPressReleaseArticles({ limit: 100 }, db).catch((e) => ({
+    total: 0,
+    generated: 0,
+    failed: 0,
+    error: e instanceof Error ? e.message : String(e),
+  }));
 
   const enabled = settings?.enabled_site_ids as string[] | undefined;
   const queued = await enqueueCrawl(env, { siteIds: enabled && enabled.length > 0 ? enabled : undefined });

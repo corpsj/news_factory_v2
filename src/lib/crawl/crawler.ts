@@ -40,7 +40,7 @@ async function insertArticle(deps: CrawlerDependencies, article: ParsedArticle):
       images: article.imageUrls,
       attachments: article.attachmentUrls,
       published_at: article.date,
-      status: "processed",
+      status: "collected",
     })
     .select("id")
     .single();
@@ -70,6 +70,15 @@ async function insertArticle(deps: CrawlerDependencies, article: ParsedArticle):
 
     if (articleInsert.error) {
       throw new Error(articleInsert.error.message);
+    }
+
+    // 두 번의 insert 사이에 중단돼도 'collected'로 남아 발행 단계가 이어서 처리한다.
+    const done = await deps.db
+      .from("press_releases")
+      .update({ status: "processed", processed_at: new Date().toISOString() })
+      .eq("id", pressReleaseId);
+    if (done.error) {
+      throw new Error(done.error.message);
     }
   } catch (error) {
     try {
@@ -193,6 +202,7 @@ export async function crawlSite(
     let failed = 0;
 
     for (const article of articles) {
+      if (options.signal?.aborted) break; // 마감 후에는 이미지 없이 저장하지 않고 다음 실행으로 넘긴다
       try {
         if (await isDuplicate(deps, article.originId)) continue;
         if (article.imageUrls.length > 0) {
@@ -214,6 +224,8 @@ export async function crawlSite(
         await insertArticle(deps, article);
         inserted += 1;
       } catch (error) {
+        // 같은 사이트를 동시에 처리하던 다른 작업이 먼저 저장한 글(UNIQUE 충돌)은 실패가 아니다.
+        if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message)) continue;
         failed += 1;
         console.error(`[${site.id}] Failed to save article ${article.originId}:`, error);
       }

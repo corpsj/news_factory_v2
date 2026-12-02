@@ -81,6 +81,26 @@ describe("사이트 수집 흐름", () => {
     expect(logs.data![0]).toMatchObject({ site_name: site.name, articles_found: 2, articles_new: 2 });
   });
 
+  it("마감(abort) 후에는 이미지 없이 저장하지 않고 남겨 두어 다음 실행이 처리한다", async () => {
+    articles.push(article(1), article(2));
+    const ac = new AbortController();
+    ac.abort();
+    const deps = { db, media: fakeR2().r2, fetchHtml: async () => "<html></html>", fetchBinary: async () => PNG };
+    // 접속 단계에서 이미 마감이면 사이트 전체가 실패로 기록되고 글은 저장되지 않는다.
+    const res = await crawlSite(SITES[0], deps, { ...baseOptions, signal: ac.signal });
+    expect(res.inserted).toBe(0);
+    expect((await db.from("articles").select("id", { count: "exact", head: true })).count).toBe(0);
+  });
+
+  it("보도자료는 기사 저장까지 끝나면 processed 상태가 된다", async () => {
+    articles.push(article(1));
+    const deps = { db, media: fakeR2().r2, fetchHtml: async () => "<html></html>", fetchBinary: async () => PNG };
+    await crawlSite(SITES[0], deps, baseOptions);
+    const pr = await db.from("press_releases").select("status,processed_at").single();
+    expect(pr.data.status).toBe("processed");
+    expect(pr.data.processed_at).toBeTruthy();
+  });
+
   it("사이트 접속에 실패하면 failed 로그를 남긴다", async () => {
     const deps = {
       db,

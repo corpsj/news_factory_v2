@@ -17,48 +17,20 @@ export async function POST(request: Request) {
     const supabase = await getDb();
 
     if (all) {
-      let prQuery = supabase.from("press_releases").select("id");
+      // 기사는 ON DELETE CASCADE로 함께 지워진다(D1은 외래키를 강제한다).
+      let deleteQuery = supabase.from("press_releases").delete({ count: "exact" });
       if (status) {
-        prQuery = prQuery.eq("status", status);
+        deleteQuery = deleteQuery.eq("status", status);
+      } else {
+        deleteQuery = deleteQuery.neq("id", "");
       }
-      const { data: prRows, error: prFetchError } = await prQuery;
-      if (prFetchError) {
-        return NextResponse.json({ error: prFetchError.message }, { status: 500 });
+      const { count, error: deleteError } = await deleteQuery;
+      if (deleteError) {
+        return NextResponse.json({ error: deleteError.message }, { status: 500 });
       }
-
-      const prIds = (prRows ?? []).map((r: { id: string }) => r.id);
-
-      if (prIds.length > 0) {
-        const { error: articlesError } = await supabase
-          .from("articles")
-          .delete()
-          .in("press_release_id", prIds);
-
-        if (articlesError) {
-          return NextResponse.json({ error: articlesError.message }, { status: 500 });
-        }
-
-        let deleteQuery = supabase.from("press_releases").delete();
-        if (status) {
-          deleteQuery = deleteQuery.eq("status", status);
-        }
-        const { error: deleteError } = await deleteQuery;
-
-        if (deleteError) {
-          return NextResponse.json({ error: deleteError.message }, { status: 500 });
-        }
-      }
+      const prIds = { length: count ?? 0 };
 
       return NextResponse.json({ success: true, deleted: prIds.length });
-    }
-
-    const { error: articlesError } = await supabase
-      .from("articles")
-      .delete()
-      .in("press_release_id", ids!);
-
-    if (articlesError) {
-      return NextResponse.json({ error: articlesError.message }, { status: 500 });
     }
 
     const { error } = await supabase
