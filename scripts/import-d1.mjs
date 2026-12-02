@@ -1,12 +1,15 @@
 // export/data.sql 을 D1에 나눠서 넣는 재개 가능한 가져오기 스크립트.
 //
-//   node scripts/import-d1.mjs <export폴더> [--remote] [--budget 85000] [--log-days 30]
+//   node scripts/import-d1.mjs <export폴더> [--remote] [--budget 90000] [--log-days 7] [--plan]
 //
 // 무료 플랜은 하루 쓰기 10만 행(인덱스 항목 포함)이라 한 번에 다 넣을 수 없다.
 // - 최신 보도자료부터(그 기사와 함께) 넣고, 진행 상태를 <export폴더>/import-state.json 에 저장한다.
 // - 하루 예산(--budget, 기본 85,000행)을 넘기거나 한도 오류가 나면 멈춘다. 다음 날 같은 명령을 다시 실행하면 이어서 진행한다.
 // - 모든 INSERT는 INSERT OR IGNORE 로 바뀌어 있어 여러 번 실행해도 안전하다.
-// - crawl_logs는 최근 --log-days 일(기본 30, 0이면 제외, all이면 전부)만 옮긴다.
+// - crawl_logs는 최근 --log-days 일(기본 7, 0이면 제외, all이면 전부)만 옮긴다. 오래된 수집 로그는 앱이 쓰지 않는다.
+// - --plan 은 아무것도 쓰지 않고 남은 예상 쓰기 수와 일수만 출력한다.
+// - 보조 인덱스를 나중에 만드는 방식은 쓰지 않는다: 측정 결과 인덱스 생성도 행당 1쓰기라 총량이 같다.
+//   대신 migrations/0003 으로 앱이 쓰지 않는 인덱스를 아예 없앴다(삭제 비용 0).
 import { readFileSync, writeFileSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -22,10 +25,13 @@ if (!dir) {
   process.exit(1);
 }
 const remote = args.includes("--remote");
-const budget = Number(flag("--budget", "85000"));
-const logDays = flag("--log-days", "30");
+const budget = Number(flag("--budget", "90000"));
+const logDays = flag("--log-days", "7");
 const DB = "news-factory";
-const WRITES = { clients: 4, press_releases: 6, articles: 7, crawl_logs: 4, crawl_settings: 1, delivery_logs: 4 };
+// 행 하나당 기록 수(= 테이블 1 + 기본키 자동 인덱스 1 + 나머지 인덱스). 0003 마이그레이션 이후 기준.
+// press_releases: origin_id 고유 + published_at, articles: press_release_id 고유 + (status, created_at), crawl_logs: 인덱스 2개.
+const WRITES = { clients: 4, press_releases: 4, articles: 4, crawl_logs: 4, crawl_settings: 1, delivery_logs: 4 };
+const PLAN_ONLY = args.includes("--plan");
 const MAX_STATEMENTS = 300;
 const MAX_BYTES = 3_000_000;
 
@@ -157,7 +163,18 @@ const statePath = join(dir, "import-state.json");
 const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : { doneChunks: 0, rows: 0 };
 const all = chunks(plan());
 const tmp = join(dir, "chunk.sql");
-console.log(`전체 ${all.length}개 묶음 중 ${state.doneChunks}개 완료. 오늘 예산 ${budget}행.`);
+const costOf = (c) => c.reduce((s, it) => s + (WRITES[it.table] ?? 4), 0);
+const remainingCost = () => all.slice(state.doneChunks).reduce((s, c) => s + costOf(c), 0);
+const report = () => {
+  const left = remainingCost();
+  const days = left === 0 ? 0 : Math.ceil(left / budget);
+  console.log(`남은 묶음 ${all.length - state.doneChunks}개, 예상 쓰기 약 ${left.toLocaleString()}행 → 하루 예산 ${budget.toLocaleString()}행 기준 ${days}일.`);
+};
+console.log(`전체 ${all.length}개 묶음 중 ${state.doneChunks}개 완료.`);
+if (PLAN_ONLY) {
+  report();
+  process.exit(0);
+}
 
 let used = 0;
 let stopped = "";
@@ -188,3 +205,4 @@ for (let n = state.doneChunks; n < all.length; n++) {
 if (existsSync(tmp)) rmSync(tmp);
 if (state.doneChunks >= all.length) console.log("가져오기 완료.");
 else console.log(`${stopped}. ${state.doneChunks}/${all.length} 묶음까지 완료 — 내일 같은 명령을 다시 실행하면 이어서 진행합니다.`);
+if (state.doneChunks < all.length) report();

@@ -113,7 +113,8 @@ node scripts/migrate-from-supabase.mjs media ./export     # 이미지 내려받�
 node scripts/upload-media.mjs ./export --remote           # R2 업로드
 npm run import:d1                                         # D1 가져오기: 하루 쓰기 한도(10만 행) 때문에 며칠에 걸쳐 이어서 실행
 ```
-`import:d1`은 최신 글부터 넣고 진행 상태를 `export/import-state.json`에 저장합니다. 하루 예산(기본 85,000행)이 차면 멈추니, 다음 날 같은 명령을 다시 실행하면 됩니다.
+`import:d1`은 최신 글부터 넣고 진행 상태를 `export/import-state.json`에 저장합니다. 하루 예산(기본 90,000행)이 차거나 D1 한도 오류가 나면 안전하게 멈추고 남은 예상 행 수·일수를 출력하니, 다음 날 같은 명령을 다시 실행하면 이어서 합니다(`--plan`은 쓰기 없이 예상만 출력). 수집 로그는 최근 7일치만 옮깁니다.
+쓰기를 줄이려고 `migrations/0003`에서 쓰이지 않는 보조 인덱스 4개를 뺐습니다. 인덱스를 나중에 만드는 방식은 행당 1쓰기라 총량이 같아서(원격 측정) 쓰지 않습니다.
 
 알려진 제약
 * API 키: 새로 발급하는 키는 SHA-256 해시로 저장합니다. Supabase 시절의 bcrypt 키는 무료 플랜의 CPU 한도(10ms) 안에 검증할 수 없으므로 관리자 화면에서 키를 다시 발급해야 합니다(Workers Paid로 올리면 그대로 동작).
